@@ -72,12 +72,6 @@ namespace RDF.VatSys.Plugin
             RemoveMissing(snapshot);
         }
 
-        internal void Clear()
-        {
-            _rows.Clear();
-            TotalFrequencies = 0;
-        }
-
         internal Row Find(VscsEntry entry)
         {
             return entry == null ? null : Find(entry.Name, entry.Frequency);
@@ -157,7 +151,7 @@ namespace RDF.VatSys.Plugin
             /// <summary>The frequency in Hz, or 0 when vatSys reported none.</summary>
             internal uint Frequency { get; private set; }
 
-            /// <summary>The line shown in the window, for example "121.700 : CCA174".</summary>
+            /// <summary>The frequency in MHz notation, for example "121.700".</summary>
             internal string Text { get; private set; }
 
             /// <summary>The callsigns last heard on this frequency, in the order vatSys gave them.</summary>

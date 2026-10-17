@@ -46,17 +46,6 @@ namespace RDF.VatSys.Plugin
         private static Harmony _harmony;
         private static bool _installed;
         private static int _hookedMethods;
-        private static int _drawFailures;
-
-        internal static bool IsInstalled
-        {
-            get { return _installed; }
-        }
-
-        internal static int HookedMethodCount
-        {
-            get { return _hookedMethods; }
-        }
 
         /// <summary>Installs the Harmony hooks; returns true when at least one hook is live.</summary>
         internal static bool Install()
@@ -117,27 +106,6 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        internal static void Uninstall()
-        {
-            try
-            {
-                if (_harmony != null)
-                {
-                    _harmony.UnpatchAll(HarmonyId);
-                }
-            }
-            catch
-            {
-                // Nothing to do: the reference is dropped below either way.
-            }
-            finally
-            {
-                _harmony = null;
-                _hookedMethods = 0;
-                _installed = false;
-            }
-        }
-
         /// <summary>
         /// Harmony postfix. The instance is taken as <see cref="object"/> because
         /// vatsys.ASDControlDX is an internal type that cannot be referenced at compile time.
@@ -151,7 +119,6 @@ namespace RDF.VatSys.Plugin
             catch
             {
                 // A failed frame must never break the vatSys paint pass.
-                _drawFailures++;
             }
         }
 

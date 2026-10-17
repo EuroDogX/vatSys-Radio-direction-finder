@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -52,13 +52,6 @@ namespace RDF.VatSys.Plugin
         /// <summary>Vertical padding above and below a text line.</summary>
         private const int VerticalPadding = 1;
 
-        /// <summary>Offset from the pointer to the tooltip, so the cursor does not cover it.</summary>
-        private const int TooltipOffsetX = 14;
-        private const int TooltipOffsetY = 20;
-
-        /// <summary>How far the pointer may move before the tooltip is moved with it.</summary>
-        private const int TooltipFollowThreshold = 4;
-
         /// <summary>
         /// Characters reserved for the frequency label, the colon included, so the callsigns of
         /// every row start at the same column whatever the length of the names.
@@ -73,25 +66,12 @@ namespace RDF.VatSys.Plugin
         /// <summary>Shown where a callsign would be while nothing was ever heard.</summary>
         internal const string EmptyCallsigns = "--";
 
-        /// <summary>
-        /// Characters of room the window reserves by default: the label column (8), the gap and one
-        /// callsign slot (8).
-        /// </summary>
-        internal const int DefaultCharacters = 17;
-
         /// <summary>Text flags shared by every draw call: no padding, no prefix handling.</summary>
         private const TextFormatFlags TextFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
                                                   TextFormatFlags.Left | TextFormatFlags.Top;
 
-        private readonly ToolTip _tooltip;
+        private readonly FollowTooltip _tooltip;
         private FrequencyBoard.Row _row;
-
-        /// <summary>Where the tooltip was last put, relative to the start of the line.</summary>
-        private int _tooltipX;
-        private int _tooltipY;
-
-        /// <summary>False until the first show, so the first move does not skip the update.</summary>
-        private bool _tooltipShown;
 
         /// <summary>Width of the reserved label column, recomputed from the font.</summary>
         private static int _labelWidth = -1;
@@ -99,12 +79,9 @@ namespace RDF.VatSys.Plugin
         /// <summary>Width of the reserved space for one callsign.</summary>
         private static int _callsignWidth = -1;
 
-        /// <summary>Width of the window's default column layout.</summary>
-        private static int _defaultWidth = -1;
-
         internal RowView(ToolTip tooltip)
         {
-            _tooltip = tooltip;
+            _tooltip = new FollowTooltip(tooltip, this);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
@@ -132,12 +109,6 @@ namespace RDF.VatSys.Plugin
             get { return _labelWidth; }
         }
 
-        /// <summary>Width reserved for one callsign.</summary>
-        internal static int CallsignWidth
-        {
-            get { return _callsignWidth; }
-        }
-
         /// <summary>
         /// Measures the vatSys font once and derives the character based widths from it. Called by
         /// the window as soon as the font is available.
@@ -152,7 +123,6 @@ namespace RDF.VatSys.Plugin
             var perCharacter = TextRenderer.MeasureText("MMMMMMMMMM", font).Width / 10f;
             _labelWidth = (int)Math.Ceiling(perCharacter * LabelCharacters) + 1;
             _callsignWidth = (int)Math.Ceiling(perCharacter * CallsignCharacters) + 1;
-            _defaultWidth = (int)Math.Ceiling(perCharacter * DefaultCharacters) + 1;
         }
 
         /// <summary>
@@ -193,42 +163,6 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        /// <summary>Width the window needs for good columns, or 0 when nothing was measured yet.</summary>
-        internal static int ContentWidth
-        {
-            get
-            {
-                if (_labelWidth < 0 || _callsignWidth < 0)
-                {
-                    return 0;
-                }
-
-                return LeftPadding + _labelWidth + ColonGap + _callsignWidth + LeftPadding;
-            }
-        }
-
-        /// <summary>
-        /// The width of the window: the reserved column layout, but never less than the 17
-        /// character default.
-        /// </summary>
-        internal static int WindowContentWidth
-        {
-            get
-            {
-                var content = ContentWidth;
-                return _defaultWidth > content ? _defaultWidth : content;
-            }
-        }
-
-        /// <summary>
-        /// How many text lines an entry needs when the callsigns are spread over several lines.
-        /// The window decides this: it places callsigns side by side while they fit.
-        /// </summary>
-        internal static int LinesFor(int callsignCount)
-        {
-            return callsignCount <= 1 ? 1 : callsignCount;
-        }
-
         /// <summary>Height of an entry that needs this many lines.</summary>
         internal static int HeightFor(Font font, int lineCount)
         {
@@ -241,22 +175,6 @@ namespace RDF.VatSys.Plugin
         internal static int HeightFor(Font font)
         {
             return HeightFor(font, 1);
-        }
-
-        /// <summary>
-        /// The width one callsign needs. Used by the window to decide how many of them fit next to
-        /// the label before it has to wrap.
-        /// </summary>
-        internal static int CallsignSlotWidth(Font font, string callsign)
-        {
-            if (font == null || string.IsNullOrEmpty(callsign))
-            {
-                return _callsignWidth < 0 ? 0 : _callsignWidth;
-            }
-
-            var measured = TextRenderer.MeasureText(callsign, font).Width + 1;
-            var reserved = _callsignWidth < 0 ? 0 : _callsignWidth;
-            return measured > reserved ? measured : reserved;
         }
 
         /// <summary>
@@ -277,11 +195,6 @@ namespace RDF.VatSys.Plugin
         {
             base.OnMouseEnter(eventArgs);
 
-            var position = PointToClient(Cursor.Position);
-            _tooltipX = position.X + TooltipOffsetX;
-            _tooltipY = position.Y + TooltipOffsetY;
-            _tooltipShown = false;
-
             ShowTooltip();
             Invalidate();
         }
@@ -293,20 +206,6 @@ namespace RDF.VatSys.Plugin
         protected override void OnMouseMove(MouseEventArgs eventArgs)
         {
             base.OnMouseMove(eventArgs);
-
-            var x = eventArgs.X + TooltipOffsetX;
-            var y = eventArgs.Y + TooltipOffsetY;
-
-            // A small dead zone: repainting for every pixel makes the tooltip flicker.
-            if (_tooltipShown &&
-                Math.Abs(x - _tooltipX) < TooltipFollowThreshold &&
-                Math.Abs(y - _tooltipY) < TooltipFollowThreshold)
-            {
-                return;
-            }
-
-            _tooltipX = x;
-            _tooltipY = y;
             ShowTooltip();
         }
 
@@ -314,30 +213,14 @@ namespace RDF.VatSys.Plugin
         {
             base.OnMouseLeave(eventArgs);
 
-            _tooltipShown = false;
-            if (_tooltip != null)
-            {
-                _tooltip.Hide(this);
-            }
+            _tooltip.Hide();
             Invalidate();
         }
 
-        /// <summary>Shows the frequency tooltip at the last pointer position.</summary>
+        /// <summary>Shows the frequency tooltip next to the pointer.</summary>
         private void ShowTooltip()
         {
-            if (_tooltip == null || _row == null)
-            {
-                return;
-            }
-
-            var text = _row.Tooltip;
-            if (string.IsNullOrEmpty(text))
-            {
-                return;
-            }
-
-            _tooltip.Show(text, this, _tooltipX, _tooltipY, 8000);
-            _tooltipShown = true;
+            _tooltip.Track(_row == null ? null : _row.Tooltip);
         }
 
         protected override void OnPaint(PaintEventArgs eventArgs)

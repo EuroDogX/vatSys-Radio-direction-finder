@@ -1,4 +1,4 @@
-﻿# Radio direction finder（vatSys 测向显示 / RX List）
+# Radio direction finder（vatSys 测向显示 / RX List）
 
 [![English](https://img.shields.io/badge/lang-English-blue)](readme.en.md)
 
@@ -7,27 +7,28 @@
 * 目标框架：.NET Framework 4.7.2（与 vatSys 0.4.9305 一致，x86）
 * 依赖：`lib\0Harmony.dll`（编译时引用，随产物分发，必须与插件 DLL 同目录）
 * 无需 NuGet、无需 .NET Framework 目标包，全程离线编译
-* 插件只有一个开关（Tools 菜单里的 `RDF`），**不写配置文件、不写日志**
+* **不写配置文件、不写日志**；唯一的开关是 Tools 菜单里的 `RDF`
+* 产物：`dist\Radio direction finder.dll`
 
-## 显示规则
+## 雷达屏显示规则
 
 | 情况 | 显示 |
 |---|---|
 | 1 个机组发话 | 该机组位置画**白色**圆圈，半径 20 像素，线宽 1 像素 |
 | 多个机组同时发话（冲麦） | 所有发话机组都画**红色**圆圈 |
 | 机组停话 | 圆圈立即消失 |
-| 只有飞行计划推算位置、没有雷达航迹 | 不画 |
+| 只有飞行计划推算位置、没有监视航迹 | 不画 |
 
-圆圈**每帧都画在飞机当前位置**上，跟着飞机走；新一次发话绝不会留上一次按键的位置。
+圆圈**每帧都按飞机当前位置重算**，跟着飞机走；新一次发话绝不会留在上一次按键的位置。
 
 ## RX List 窗口
 
-`Windows ▸ RX List`。窗口宽度固定 220 像素，高度随内容变化。
+`Windows ▸ RX List`。宽度固定 220 像素，高度随内容增减。
 
 ```
                     RX List  —  ✕
 ────────────────────────────────
-Selected: CCA174              T
+SELECTED: CCA174              T
 ─────────────────────────────
 EGLL_DEL:   --
 EGLL_3_GND: BAW12 ,  DLH766
@@ -37,53 +38,63 @@ EGLL_N_TWR: CCA174 ,  CES123
 
 | 元素 | 行为 |
 |---|---|
-| 频率列表 | VSCS 里**打开了 RX 或 TX** 的频率各占一行，顺序与 VSCS 一致 |
-| 呼号 | 该频率**最后一次**听到的机组；首个跟在冒号后，并排放不下才换行，并排时用 `,` 隔开 |
-| 黄色呼号 | **正在**发话；发话结束只变色，呼号留在行上 |
+| 频率列表 | VSCS 里**打开了 RX 或 TX** 的频率各占一行，顺序与 VSCS 一致；关掉的频率不显示 |
+| 呼号 | 该频率**最近一次**听到的机组。首个紧跟冒号（不加空格），并排放不下才换行，同行之间用 `,` 隔开 |
+| 黄色呼号 | **正在**发话。发话结束只取消高亮，呼号仍留在行上 |
 | `--` | 该频率从没听到过发话 |
-| 悬停 | 弹出浮动频率值，**跟随鼠标** |
-| `Selected:` | 雷达屏上选中的航空器呼号；无选中时显示 `--` |
+| 悬停频率行 | 弹出该频率数值，**跟随鼠标** |
+| `SELECTED:` | 雷达屏上选中的航空器呼号；无选中时显示 `--`。**断开 VATSIM 连接后立即清空** |
+| 悬停 `SELECTED:` | 弹出选中机组呼号，跟随鼠标（与频率行一致） |
 | `T` 按钮 | 切换"保持在 vatSys 窗口之上"，默认**关**；仅用颜色区分状态 |
-| 标题栏 | 最小化 + 关闭按钮；窗口尺寸不可拖动调整 |
+| 标题栏 | 最小化 + 关闭按钮；尺寸不可拖动调整 |
 
-空状态提示（字号与频率一致，占一行）：
+空状态提示（与频率同一字号，占一行、上下居中）：
 
 | 情况 | 提示 |
 |---|---|
-| VSCS 里没有频率 | `NO FREQ IN VSCS` |
+| VSCS 里一个频率都没有 | `VSCS NO FREQ` |
 | 有频率但都没打开 RX/TX | `NO RX/TX SWITCHED` |
-| 读取失败 | `VSCS READ FAILED: <原因>` |
+| 读不到 VSCS | `VSCS NO DATA` |
 
 ## 菜单
 
 ```
-Tools   ▸ RDF          绘制总开关（勾选状态即时生效，仅本次运行）
-Windows ▸ RX List      打开频率窗口
+Tools   ▸ RDF        绘制总开关（勾选即时生效，仅本次运行）
+Windows ▸ RX List    打开频率窗口
 ```
 
-## 数据来源与实现依据（真源码）
+两个菜单项都**不带悬浮提示**。
 
-* **发话数据**：vatSys 内置 AFV 客户端把"某发射台收到哪些呼号"写进
-  `VSCSFrequency.ReceivingCallsigns`（`AFV.cs:503-517`）；vatSys 在这些列表变化时**不发事件**，只能轮询，
-  间隔 100 ms；
-* **`AFV.cs:508-516` 会用空数组覆盖 `ReceivingCallsigns`**——vatSys 自己不保留"刚才谁说过话"，所以
-  "发话完毕保留呼号"必须由插件在内存里锁存（`FrequencyBoard.Row`），只有颜色跟着 `VSCSFrequency.Receiving` 走；
+## 可选的 `!` 标签项
+
+插件同时实现了 `ILabelPlugin`，提供一个类型名为 `RDF` 的自定义标签项：**最近发过话的机组**显示一个白色 `!`。
+vatSys 不会自动显示它——只有当前生效的标牌定义里包含一个 `RDF` 类型的条目时才会出现。不需要的话忽略即可。
+
+## 数据来源（真源码依据）
+
+* **发话数据**：vatSys 内置 AFV 客户端把"某发射台收到哪些呼号"写进 `VSCSFrequency.ReceivingCallsigns`
+  （`AFV.cs:503-518`）。vatSys 在这些列表变化时**不发托管事件给插件**，只能轮询，间隔 100 ms。
+* **vatSys 不保留历史**：`AFV.cs:508` 用 AFV 当前列表**覆盖** `ReceivingCallsigns`，发话结束时列表变空，
+  同时 `AFV.cs:513-516` 把 `Receiving` 置 false。所以"发话完了还留着呼号"必须由插件在内存里锁存
+  （`FrequencyBoard.Row`），只有**高亮**跟着 `VSCSFrequency.Receiving` 走。
 * **选中航空器**：`MMI.SelectedTrack` 是 public static（`MMI.cs:850`），`Track.GetFDR(bool)` 与
-  `Track.GetLocation()` 也是 public，所以这一项**不需要反射**；
-* **窗口字体**：`MMI.eurofont_winsml`（`MMI.cs:311`）＝ `Terminus (TTF) 16px Bold`；`BaseForm` 已在构造函数里
-  设好背景、边框、标题与按钮颜色，插件不再自配色；
+  `Track.GetLocation()` 也是 public —— 这一项**不需要反射**。
+* **连接状态**：`Network.IsConnected`（`Network.cs:327`）判断是否连着 VATSIM。断开后 vatSys 会保留航迹
+  列表和 `SelectedTrack`，所以插件必须自己把 `SELECTED:` 清掉，否则会一直显示已经离线的机组。断开时
+  vatSys 还会清空 VSCS 频率列表（`Audio.cs:408-413`），频率行也随之消失。
+* **窗口字体**：`MMI.eurofont_winsml`（`MMI.cs:311`）＝ `Terminus (TTF) 16px Bold`。`BaseForm` 的构造函数
+  已经设好背景、边框、标题与按钮颜色，插件不再自配色。
 * **窗口类型**：继承 `vatsys.BaseForm`，用 `Show(main)` + `MMI.EnsureWindowVisible` 显示，与 vatSys 自己的
-  工具窗口一致。
+  工具窗口一致（原生标题栏、最小化按钮）。
 
 ## 绘制实现
 
-vatSys 插件 API 没有绘图接口，因此用 Harmony 给
-`vatsys.ASDControlDX.PaintASDTracks` 与 `PaintTracksLabels` 挂后置补丁：这两个方法在 `Render()` 的
-`BeginDraw/EndDraw` 之间、航迹与标牌绘制之后被调用。补丁里取出 Direct2D `DeviceContext1`，把变换设成雷达屏
-中心平移，用 `DrawEllipse` 画完后恢复原变换与抗锯齿设置。坐标由控件自身的 `ConvertLLToScreen` 给出，所以
-缩放、平移、旋转、多雷达屏都自动正确。
+vatSys 插件 API 没有绘图接口，因此用 Harmony 给 `vatsys.ASDControlDX.PaintASDTracks` 与
+`PaintTracksLabels` 挂后置补丁：这两个方法在 `Render()` 的 `BeginDraw/EndDraw` 之间、航迹与标牌绘制之后
+被调用。补丁里取出 Direct2D `DeviceContext1`，把变换设成雷达屏中心平移，用 `DrawEllipse` 画完后再恢复原
+变换与抗锯齿设置。坐标由控件自身的 `ConvertLLToScreen` 给出，所以缩放、平移、旋转、多雷达屏都自动正确。
 
-所有内部成员按名字反射解析，解析失败只关闭对应功能，不影响 vatSys 运行。
+所有内部成员按名字反射解析；解析失败只关闭对应功能，绝不影响 vatSys 自身运行。
 
 ## 关于窗口"掉到主窗口下面"
 
@@ -91,25 +102,25 @@ vatSys 的窗口都是 WinForms 顶层窗口，纯看 z 序。三条经验（来
 
 * **不设 `Owner`**：被拥有的窗口在 z 序里被绑在 owner 的窗口链上，vatSys 每次重排自己的窗口就会把它压到
   主窗口**及其子窗口**下面；
-* 不设 owner 的情况下，"抬升"才有意义——`SetWindowPos(HWND_TOP)` 只能在所属的那条链里往上抬；
+* 不设 owner 的情况下"抬升"才有意义——`SetWindowPos(HWND_TOP)` 只能在所属的那条链里往上抬；
 * 也不用 `TopMost`：那会盖住桌面上所有其它程序，而不只是盖住 vatSys。
 
-所以插件让窗口保持普通顶层窗口，另有一个 200 ms 的轮询：沿 z 序往上找，一旦发现有**同进程**的窗口压在它
-上面，就把它挪回普通 z 序段最前（`SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE`，不激活、不抢焦点）。
-`T` 按钮就是开关这个轮询。
+所以窗口保持普通顶层窗口，另有一个 200 ms 的轮询：沿 z 序往上找，一旦发现有**同进程**窗口压在它上面，就
+把它挪回普通 z 序段最前（`SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE`，不激活、不抢焦点）。`T` 按钮就是
+这个轮询的开关，默认关闭。
 
-## 构建与安装
+## 构建与自测
 
 ```powershell
+# 构建（产物进 dist\）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
 
-# 自测：默认 97 项
+# 自测：97 项（构建 + 校验 + 行为测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
-# 额外真实构造一次窗口（102 项）
+
+# 加上真实构造一次窗口：102 项
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -SkipBuild -Form -VatSysExe "<vatSys>\bin\vatSys.exe"
 ```
-
-产物在 `dist\`，整个目录就是要分发的插件目录：`Radio direction finder.dll`、`.pdb`、`0Harmony.dll`。
 
 `build.ps1` 参数：
 
@@ -118,25 +129,66 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -SkipBuil
 | `-VatSysExe` | 必填，指向要针对编译的 `vatSys.exe` |
 | `-Configuration` | `Release`（默认）/ `Debug` |
 | `-CompilerPath` | 指定 `csc.exe`；默认自动查找（先 `vswhere`，再扫各磁盘 Visual Studio，最后退回 .NET Framework 自带编译器） |
-| `-Clean` | 编译前删除 `dist\` |
+| `-Clean` | 编译前清空 `dist\` |
 
-只在有 Roslyn 时才使用 `/langversion:7.3` 与 `/pathmap`，退回 .NET Framework 编译器时自动跳过。
+`selftest\run.ps1` 参数：`-SkipBuild`（跳过构建，测现有 `dist\`）、`-Form`（额外真实构造窗口）、
+`-Diagnose`（打印本进程看到的 VSCS 状态）、`-KeepArtifacts`（保留临时目录里的测试程序）。
+
+只在有 Roslyn 时才使用 `/langversion:7.3` 与 `/pathmap`，退回 .NET Framework 编译器时自动跳过。不生成
+API 文档 `.xml`。
+
+## 安装
+
+把 `dist\` 整个目录复制到某个 profile 的插件目录下，`Radio direction finder.dll` 与 `0Harmony.dll` 必须
+在同一目录：
+
+```
+%USERPROFILE%\Documents\vatSys Files\Profiles\<profile>\Plugins\Radio direction finder\
+├── Radio direction finder.dll
+├── Radio direction finder.pdb   （可选）
+└── 0Harmony.dll
+```
+
+vatSys 运行中 DLL 会被占用：先关闭 vatSys，或把旧文件改名成 `.old` 再复制。
 
 ## 已知行为（不是缺陷）
 
 * 圆圈只在**带监视位置**的航迹上绘制；只有飞行计划推算位置的呼号不画；
-* `RX List` 的高度随条目变化，宽度固定 220 像素，因此**拖动窗口边缘不会改变尺寸**（Windows 边框也不可拖）；
-* 加频率时不会闪滚动条：面板关闭了 `AutoScroll`，布局在 `SuspendLayout/ResumeLayout` 内完成，且先定窗口
-  尺寸再摆放条目；
-* 插件在 vatSys 启动早期加载，此时 `Audio.VSCSFrequencies` 可能还是空的（频率由 AFV 异步取回），窗口每
-  100 ms 重新读取，频率到齐后自动出现，不需要重开窗口。
+* 窗口宽度固定 220 像素、高度随条目变化，所以**拖动边缘不会改变尺寸**；
+* 加频率时不会闪滚动条：面板关闭了 `AutoScroll`，布局在 `SuspendLayout/ResumeLayout` 内完成，并且先定
+  窗口尺寸再摆放条目；
+* 插件在 vatSys 启动早期加载，此时 VSCS 频率可能还没取回（AFV 异步获取）。窗口每 100 ms 重读一次，频率
+  到齐后自动出现，不需要重开窗口；
+* **断开 VATSIM 后窗口会变成空状态**，这是 vatSys 自己的行为：AFV 断开且网络未连接时会调用
+  `Audio.UnloadFrequencies()`（`Audio.cs:408-413`）把 VSCS 频率列表清空，于是频率行连同行上锁存的呼号
+  一起消失，`SELECTED:` 也同时清空，窗口显示 `VSCS NO FREQ`。重连后列表由 AFV 重新取回，自动恢复。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
-| `src\` | 源码：`RdfPlugin.cs`、`RdfRenderer.cs`、`RdfWindow.cs`、`RowView.cs`、`LineLabel.cs`、`FrequencyBoard.cs`、`FrequencyFormat.cs`、`VscsBridge.cs`、`VatSysBridge.cs`、`TransmissionTracker.cs`、`MainWindow.cs`、`MenuIntegration.cs`、`PluginInfo.cs`、`AssemblyResolver.cs`、`AssemblyInfo.cs` |
-| `lib\` | `0Harmony.dll`（不入库） |
-| `selftest\` | 自测：`run.ps1` 与 `SelfTest.cs`，两者放在一起；测试产物编译到系统临时目录，不写进仓库 |
-| `dist\` | 构建产物（不入库） |
+| `src\` | 源码，15 个文件（见下） |
+| `lib\` | `0Harmony.dll`，构建时引用并随产物分发 |
+| `selftest\` | `run.ps1` + `SelfTest.cs`（两个文件并排）；测试程序编译到系统临时目录，不写入仓库 |
+| `dist\` | 构建产物，即分发包 |
 | `build.ps1` | 离线编译脚本 |
+
+`src\` 各文件职责：
+
+| 文件 | 职责 |
+|---|---|
+| `RdfPlugin.cs` | MEF 入口，`IPlugin` / `ILabelPlugin` 实现，总开关与窗口打开 |
+| `RdfRenderer.cs` | Harmony 后置补丁与 Direct2D 圆圈绘制 |
+| `TransmissionTracker.cs` | 每 100 ms 轮询 VSCS，产出不可变发话快照 |
+| `FrequencyBoard.cs` | RX List 的数据模型：显示哪些频率、锁存呼号、谁在高亮 |
+| `RdfWindow.cs` | `BaseForm` 窗口：表头、布局换行、高度自适应、两个定时器 |
+| `RowView.cs` | 单个频率行的自绘控件（文本用 `TextRenderer`，无额外内边距） |
+| `LineLabel.cs` | 与 `RowView` 同一绘制基准的单行文本控件（`SELECTED:` 与空状态提示） |
+| `FollowTooltip.cs` | 跟随鼠标的浮动提示（频率行与 `SELECTED:` 共用） |
+| `VscsBridge.cs` | 反射读取 VSCS 频率列表，逐成员容错 |
+| `VatSysBridge.cs` | 反射访问雷达屏控件、航迹列表与菜单栏 |
+| `MainWindow.cs` | 找 vatSys 主窗口、按 vatSys 方式显示窗口、z 序抬升 |
+| `MenuIntegration.cs` | 注册 Tools / Windows 两个菜单项 |
+| `FrequencyFormat.cs` | Hz → `121.700` 格式化 |
+| `AssemblyResolver.cs` | 从插件目录解析 `0Harmony.dll` |
+| `AssemblyInfo.cs` | 程序集元数据 |

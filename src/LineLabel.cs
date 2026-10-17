@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -27,6 +27,8 @@ namespace RDF.VatSys.Plugin
         private string _text = string.Empty;
         private int _leftPadding;
         private bool _centred;
+        private FollowTooltip _follow;
+        private string _hoverText;
 
         internal LineLabel()
         {
@@ -39,6 +41,51 @@ namespace RDF.VatSys.Plugin
 
             // The header panel paints behind this control.
             BackColor = Color.Transparent;
+        }
+
+        /// <summary>
+        /// The text shown next to the pointer while it is over this line, or null for no readout.
+        /// The readout follows the pointer, exactly like the frequency entries' one.
+        /// </summary>
+        internal string HoverText
+        {
+            get { return _hoverText; }
+            set { _hoverText = value; }
+        }
+
+        /// <summary>Enables the hovering readout. Without this call nothing is shown.</summary>
+        internal void EnableTooltip(ToolTip tooltip)
+        {
+            _follow = new FollowTooltip(tooltip, this);
+        }
+
+        protected override void OnMouseEnter(EventArgs eventArgs)
+        {
+            base.OnMouseEnter(eventArgs);
+            TrackTooltip();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs eventArgs)
+        {
+            base.OnMouseMove(eventArgs);
+            TrackTooltip();
+        }
+
+        protected override void OnMouseLeave(EventArgs eventArgs)
+        {
+            base.OnMouseLeave(eventArgs);
+            if (_follow != null)
+            {
+                _follow.Hide();
+            }
+        }
+
+        private void TrackTooltip()
+        {
+            if (_follow != null)
+            {
+                _follow.Track(_hoverText);
+            }
         }
 
         /// <summary>The line to draw.</summary>

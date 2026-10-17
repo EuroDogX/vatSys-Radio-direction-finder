@@ -1,4 +1,4 @@
-﻿// This plugin is based on CCA1507-vatSys-RDF
+// This plugin is based on CCA1507-vatSys-RDF
 //
 // Self test for the Radio direction finder plugin.
 //
@@ -363,8 +363,8 @@ internal static class SelfTest
 
         // Note: System.Windows.Forms is still referenced on purpose. RdfRenderer takes the ASD
         // control as a System.Windows.Forms.Control to read its client size, and the vatSys
-        // plugin interface itself uses Windows Forms types, so that reference is not a leftover
-        // of the settings window. Only the settings storage has to be gone.
+        // plugin interface itself uses Windows Forms types (the RX List window is a BaseForm), so
+        // that reference is not a leftover. Only the settings storage has to be gone.
         Check("nothing references Newtonsoft.Json any more",
             !ReferencesAssembly(assembly, "Newtonsoft.Json"));
 
@@ -605,12 +605,12 @@ internal static class SelfTest
             Convert.ToInt32(GetInstanceField(tracker, "_intervalMilliseconds"), CultureInfo.InvariantCulture) == 100,
             Convert.ToString(GetInstanceField(tracker, "_intervalMilliseconds"), CultureInfo.InvariantCulture));
 
-        // The tracker is deliberately not read here: outside vatSys the AFV state is absent, so a
-        // read would touch the AFV state, which is absent outside vatSys. The initial
-        // state is checked through the private fields and the empty snapshot sentinel instead.
+        // The tracker is deliberately not read here: a read touches the AFV state, which is absent
+        // outside vatSys. The initial state is checked through the private fields and the empty
+        // snapshot sentinel instead.
         Check("a fresh tracker starts from the empty snapshot",
             ReferenceEquals(GetInstanceField(tracker, "_current"), GetEmptySnapshot(assembly)));
-        Check("a fresh tracker has no replay record yet",
+        Check("a fresh tracker has no history record yet",
             ReferenceEquals(GetInstanceField(tracker, "_previous"), GetEmptySnapshot(assembly)));
 
         var configure = trackerType.GetMethod("Configure", AllMembers, null, new[] { typeof(int), typeof(int) }, null);

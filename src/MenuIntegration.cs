@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows.Forms;
 using vatsys.Plugin;
 
@@ -10,8 +10,6 @@ namespace RDF.VatSys.Plugin
     /// </summary>
     internal static class MenuIntegration
     {
-        private static ToolStripMenuItem _toggleItem;
-
         internal static void Install(RdfPlugin plugin)
         {
             if (plugin == null)
@@ -21,12 +19,12 @@ namespace RDF.VatSys.Plugin
 
             try
             {
-                _toggleItem = new ToolStripMenuItem("RDF");
-                _toggleItem.CheckOnClick = true;
-                _toggleItem.Checked = plugin.Enabled;
-                _toggleItem.Click += delegate { plugin.SetEnabled(_toggleItem.Checked); };
+                var toggleItem = new ToolStripMenuItem("RDF");
+                toggleItem.CheckOnClick = true;
+                toggleItem.Checked = plugin.Enabled;
+                toggleItem.Click += delegate { plugin.SetEnabled(toggleItem.Checked); };
 
-                VatSysBridge.TryAddMenuItem(_toggleItem, CustomToolStripMenuItemCategory.Tools);
+                VatSysBridge.TryAddMenuItem(toggleItem, CustomToolStripMenuItemCategory.Tools);
 
                 // Registered under vatSys' own Windows menu, where its other windows live.
                 var windowItem = new ToolStripMenuItem("RX List");

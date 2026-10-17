@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using vatsys;
 
@@ -109,7 +109,6 @@ namespace RDF.VatSys.Plugin
         private volatile TransmissionSnapshot _previous = TransmissionSnapshot.Empty;
         private long _lastRefreshTicks;
         private long _lastNonEmptyTicks;
-        private int _refreshFailures;
         private int _intervalMilliseconds = 100;
         private int _historyHoldMilliseconds = 1500;
 
@@ -134,7 +133,7 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        /// <summary>The most recent non empty snapshot, kept for the middle mouse button replay.</summary>
+        /// <summary>`n        /// The most recent non empty snapshot. It keeps the "!" label item visible for a moment`n        /// after a transmission ends, so the label does not flicker with every PTT press.`n        /// </summary>
         internal TransmissionSnapshot Previous
         {
             get { return _previous; }
@@ -176,17 +175,6 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        /// <summary>Clears every record; used when the network disconnects.</summary>
-        internal void Clear()
-        {
-            lock (_sync)
-            {
-                _current = TransmissionSnapshot.Empty;
-                _previous = TransmissionSnapshot.Empty;
-                _lastNonEmptyTicks = 0;
-                _lastRefreshTicks = 0;
-            }
-        }
 
         private TransmissionSnapshot Read()
         {
@@ -265,11 +253,9 @@ namespace RDF.VatSys.Plugin
             catch
             {
                 // The frequency state is not readable right now; keep the last good snapshot.
-                _refreshFailures++;
                 return _current;
             }
 
-            _refreshFailures = 0;
             if (stations.Count == 0)
             {
                 return TransmissionSnapshot.Empty;

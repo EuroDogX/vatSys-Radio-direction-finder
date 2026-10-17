@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using vatsys;
@@ -68,7 +68,7 @@ namespace RDF.VatSys.Plugin
     /// <c>VSCSFrequency.ReceivingCallsigns</c>.
     ///
     /// Every member access is guarded on its own. A vatSys build where one member is not usable
-    /// degrades that column and says so in the log, instead of silently producing an empty window
+    /// degrades that column and records the reason, instead of silently producing an empty window
     /// that looks like "VSCS has no frequency".
     /// </summary>
     internal static class VscsBridge
@@ -167,7 +167,7 @@ namespace RDF.VatSys.Plugin
                 var list = raw as IList<VSCSFrequency>;
                 if (list != null)
                 {
-                    // Keep the reason so the log still shows why the fallback was needed.
+                    // Keep the reason so the window can explain why the fallback was needed.
                     return list;
                 }
 
@@ -332,7 +332,7 @@ namespace RDF.VatSys.Plugin
             return result.ToArray();
         }
 
-        /// <summary>The whole exception chain, so the log names the real culprit.</summary>
+        /// <summary>The whole exception chain, so the real culprit is visible.</summary>
         private static string Describe(Exception exception)
         {
             var builder = new System.Text.StringBuilder();

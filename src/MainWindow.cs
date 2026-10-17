@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -42,7 +42,7 @@ namespace RDF.VatSys.Plugin
         /// visible and top level may be used as an owner, so anything else is reported as "not
         /// ready" instead of being handed to <c>Show(owner)</c>, which would throw.
         /// </summary>
-        internal static Form MainFormIfReady()
+        private static Form MainFormIfReady()
         {
             try
             {

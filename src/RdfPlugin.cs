@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel.Composition;
 using System.Windows.Forms;
 using vatsys;
@@ -78,11 +78,6 @@ namespace RDF.VatSys.Plugin
                 // ignored
             }
             return true;
-        }
-
-        internal static string PluginVersion
-        {
-            get { return PluginInfo.Version; }
         }
 
         public string Name

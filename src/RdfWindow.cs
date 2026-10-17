@@ -155,14 +155,14 @@ namespace RDF.VatSys.Plugin
             // GDI+ and would come out at a different size than the frequency entries, which are
             // drawn with the GDI TextRenderer.
             _placeholder = new LineLabel();
-            _placeholder.Line = "NO FREQ IN VSCS";
+            _placeholder.Line = "VSCS NO FREQ";
             _placeholder.Centred = true;
             // No Dock: the placeholder is placed by LayoutRows to exactly one entry's height. A dock
             // would override that and let it fill the whole panel.
             _placeholder.ForeColor = Colours.GetColour(Colours.Identities.NonInteractiveText);
             _placeholder.Visible = false;
 
-            // The header line: "Selected: <aircraft>" on the left, the small T button on the right.
+            // The header line: "SELECTED: <aircraft>" on the left, the small T button on the right.
             var header = new Panel();
             header.Dock = DockStyle.Top;
             header.Height = 17;
@@ -171,10 +171,13 @@ namespace RDF.VatSys.Plugin
             // A LineLabel, not a Label: it starts its text at x = 0 with NoPadding, exactly like a
             // frequency entry does, so "Selected:" lines up with the labels below it.
             _choosed = new LineLabel();
-            _choosed.Line = "Selected: " + RowView.EmptyCallsigns;
+            _choosed.Line = "SELECTED: " + RowView.EmptyCallsigns;
             _choosed.Dock = DockStyle.Fill;
             _choosed.LeftPadding = SelectedLeftPadding;
             _choosed.ForeColor = Colours.GetColour(Colours.Identities.NonInteractiveText);
+            // Hovering the line shows the selected callsign, exactly like an entry shows its
+            // frequency.
+            _choosed.EnableTooltip(_tooltip);
 
             _aboveToggle = new Label();
             _aboveToggle.Text = AboveText;
@@ -245,10 +248,11 @@ namespace RDF.VatSys.Plugin
 
             // The text and the colour are updated independently: the colour must change even when
             // the text does not (a callsign can be lost while the text stays the same shape).
-            _choosed.Line = "Selected: " + (selected ? callsign : RowView.EmptyCallsigns);
+            _choosed.Line = "SELECTED: " + (selected ? callsign : RowView.EmptyCallsigns);
             _choosed.ForeColor = selected
                 ? Colours.GetColour(Colours.Identities.InteractiveText)
                 : Colours.GetColour(Colours.Identities.NonInteractiveText);
+            _choosed.HoverText = selected ? callsign : null;
         }
 
         /// <summary>Reads the VSCS frequency list and brings the rows in line with it.</summary>
@@ -312,27 +316,25 @@ namespace RDF.VatSys.Plugin
 
             LayoutRows();
 
-            // The placeholder takes the top of the panel and is docked, so it occupies exactly the
-            // height of one entry; the entries below it are placed by LayoutRows.
+            // The placeholder takes the top of the panel, one entry high; the entries below it are
+            // placed by LayoutRows.
             _placeholder.Visible = rows.Count == 0;
             if (_placeholder.Visible)
             {
-                var problem = VscsBridge.LastProblem;
-                if (!string.IsNullOrEmpty(problem))
+                _placeholder.Centred = true;
+
+                if (!string.IsNullOrEmpty(VscsBridge.LastProblem))
                 {
-                    // The reason can be long, so it keeps the whole panel rather than one line.
-                    _placeholder.Centred = true;
-                    _placeholder.Line = "VSCS READ FAILED: " + problem;
+                    // The VSCS list could not be read at all.
+                    _placeholder.Line = "VSCS NO DATA";
                 }
                 else if (_board.TotalFrequencies == 0)
                 {
-                    _placeholder.Centred = true;
-                    _placeholder.Line = "NO FREQ IN VSCS";
+                    _placeholder.Line = "VSCS NO FREQ";
                 }
                 else
                 {
-                    // Frequencies are in VSCS but none of them is switched on for TX or RX.
-                    _placeholder.Centred = true;
+                    // Frequencies are in VSCS but none of them is switched on for RX or TX.
                     _placeholder.Line = "NO RX/TX SWITCHED";
                 }
 

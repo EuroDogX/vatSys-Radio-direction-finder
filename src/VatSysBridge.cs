@@ -20,7 +20,6 @@ namespace RDF.VatSys.Plugin
 
         private const string AsdControlTypeName = "vatsys.ASDControlDX";
         private const string DeviceContextFieldName = "dc";
-        private const string FactoryFieldName = "factory";
         private const string ConvertLlToScreenMethodName = "ConvertLLToScreen";
         private const string MenuItemsFieldName = "PluginMenuItems";
         private const string MenuItemsChangedFieldName = "PluginMenuItemsChanged";
@@ -31,7 +30,6 @@ namespace RDF.VatSys.Plugin
         private static Assembly _vatSysAssembly;
         private static Type _asdControlType;
         private static FieldInfo _deviceContextField;
-        private static FieldInfo _factoryField;
         private static FieldInfo _renderParamsField;
         private static PropertyInfo _renderParamsClientSizeProperty;
         private static MethodInfo _convertLlToScreen;
@@ -106,7 +104,6 @@ namespace RDF.VatSys.Plugin
                 if (_asdControlType != null)
                 {
                     _deviceContextField = _asdControlType.GetField(DeviceContextFieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                    _factoryField = _asdControlType.GetField(FactoryFieldName, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                     _renderParamsField = _asdControlType.GetField("renderParams", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                     if (_renderParamsField != null)
                     {
@@ -146,16 +143,6 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        internal static FieldInfo DeviceContextField
-        {
-            get { return _deviceContextField; }
-        }
-
-        internal static FieldInfo FactoryField
-        {
-            get { return _factoryField; }
-        }
-
         internal static object GetDeviceContext(object asdControl)
         {
             if (asdControl == null || _deviceContextField == null)
@@ -163,15 +150,6 @@ namespace RDF.VatSys.Plugin
                 return null;
             }
             return _deviceContextField.GetValue(asdControl);
-        }
-
-        internal static object GetFactory(object asdControl)
-        {
-            if (asdControl == null || _factoryField == null)
-            {
-                return null;
-            }
-            return _factoryField.GetValue(asdControl);
         }
 
         /// <summary>
@@ -265,24 +243,6 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        /// <summary>TrackTypes name of a track, for diagnostics.</summary>
-        internal static string GetTrackTypeName(Track track)
-        {
-            if (track == null || _trackTypeProperty == null)
-            {
-                return "?";
-            }
-
-            try
-            {
-                var value = _trackTypeProperty.GetValue(track, null);
-                return value == null ? "?" : value.ToString();
-            }
-            catch
-            {
-                return "?";
-            }
-        }
 
         /// <summary>
         /// True when the track carries a real surveillance position (radar or ADS-C). vatSys
@@ -326,15 +286,24 @@ namespace RDF.VatSys.Plugin
         /// The callsign of the aircraft selected on the radar screen, or null when nothing is
         /// selected. <c>MMI.SelectedTrack</c> and <c>Track</c> are both public, so this needs no
         /// reflection: vatSys exposes the selection as ordinary API.
+        ///
+        /// Nothing counts as selected while the VATSIM connection is down: vatSys keeps its track
+        /// list after a disconnect, so the stale selection would otherwise stay on screen.
         /// </summary>
         internal static string GetSelectedTrackCallsign()
         {
             try
             {
+                if (!Network.IsConnected)
+                {
+                    return null;
+                }
+
                 return GetTrackCallsign(MMI.SelectedTrack);
             }
             catch
             {
+                // Network.Instance is null before the network is set up; treat it as disconnected.
                 return null;
             }
         }
