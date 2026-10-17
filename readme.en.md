@@ -47,7 +47,7 @@ EGLL_N_TWR: CCA174 ,  CES123
 | `--` | nothing was ever heard on that frequency |
 | Hovering the ATC name | **only the characters to the left of the colon** show that frequency's value, following the mouse; the colon and the callsigns do not |
 | `SELECTED:` | the callsign selected on the radar screen, or `--`. **Cleared as soon as the VATSIM connection drops** |
-| Hovering the callsign | **only the characters after `SELECTED:`** show the pilot's name (the VATSIM RealName, e.g. `JIADING ZBAA`), following the mouse; the `SELECTED:` caption and the empty space to its right do not |
+| Hovering the callsign | **only the characters after `SELECTED:`** show the pilot's name (the VATSIM RealName), following the mouse; the `SELECTED:` caption and the empty space to its right do not |
 | `T` button | toggles "keep above the vatSys windows", **off** by default; the state is shown by colour only |
 | Title bar | minimise and close buttons; the size cannot be changed by dragging |
 
