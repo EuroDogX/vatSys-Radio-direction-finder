@@ -42,11 +42,14 @@ EGLL_N_TWR: CCA174 ,  CES123
 | 呼号 | 该频率**最近一次**听到的机组。首个紧跟冒号（不加空格），并排放不下才换行，同行之间用 `,` 隔开 |
 | 黄色呼号 | **正在**发话。发话结束只取消高亮，呼号仍留在行上 |
 | `--` | 该频率从没听到过发话 |
-| 悬停频率行 | 弹出该频率数值，**跟随鼠标** |
+| 悬停 ATC 名称 | **只有冒号左边那几个字符**才弹出该频率数值，跟随鼠标；冒号和呼号上不弹 |
 | `SELECTED:` | 雷达屏上选中的航空器呼号；无选中时显示 `--`。**断开 VATSIM 连接后立即清空** |
-| 悬停 `SELECTED:` | 弹出选中机组呼号，跟随鼠标（与频率行一致） |
+| 悬停呼号 | **只有 `SELECTED:` 后面那几个字符**才弹出飞行员名字（VATSIM 的 RealName，例如 `JIADING ZBAA`），跟随鼠标；`SELECTED:` 字样和右侧空白上不弹 |
 | `T` 按钮 | 切换"保持在 vatSys 窗口之上"，默认**关**；仅用颜色区分状态 |
 | 标题栏 | 最小化 + 关闭按钮；尺寸不可拖动调整 |
+
+两个悬停提示都按**文字实际宽度**判定响应范围（`TextRenderer` 度量，不含内边距），不是按预留列宽，
+所以短名字右边不会留下空的触发区。
 
 空状态提示（与频率同一字号，占一行、上下居中）：
 
@@ -79,6 +82,10 @@ vatSys 不会自动显示它——只有当前生效的标牌定义里包含一�
   （`FrequencyBoard.Row`），只有**高亮**跟着 `VSCSFrequency.Receiving` 走。
 * **选中航空器**：`MMI.SelectedTrack` 是 public static（`MMI.cs:850`），`Track.GetFDR(bool)` 与
   `Track.GetLocation()` 也是 public —— 这一项**不需要反射**。
+* **飞行员名字**：悬停显示的姓名取自 `Track.GetPilot().RealName`（`Track.cs:315`、
+  `NetworkPilot.RealName`，均为 public）。vatSys 自己的 Supervisor Help 窗口也是这么显示的：
+  `pilot.Callsign + " - " + pilot.RealName`（`RequestHelpWindow.cs:181`）。没有在线飞行员（例如只有飞行
+  计划）时退回显示呼号。
 * **连接状态**：`Network.IsConnected`（`Network.cs:327`）判断是否连着 VATSIM。断开后 vatSys 会保留航迹
   列表和 `SelectedTrack`，所以插件必须自己把 `SELECTED:` 清掉，否则会一直显示已经离线的机组。断开时
   vatSys 还会清空 VSCS 频率列表（`Audio.cs:408-413`），频率行也随之消失。

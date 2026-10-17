@@ -195,7 +195,7 @@ namespace RDF.VatSys.Plugin
         {
             base.OnMouseEnter(eventArgs);
 
-            ShowTooltip();
+            UpdateTooltip(PointToClient(Cursor.Position));
             Invalidate();
         }
 
@@ -206,7 +206,7 @@ namespace RDF.VatSys.Plugin
         protected override void OnMouseMove(MouseEventArgs eventArgs)
         {
             base.OnMouseMove(eventArgs);
-            ShowTooltip();
+            UpdateTooltip(new Point(eventArgs.X, eventArgs.Y));
         }
 
         protected override void OnMouseLeave(EventArgs eventArgs)
@@ -217,10 +217,50 @@ namespace RDF.VatSys.Plugin
             Invalidate();
         }
 
-        /// <summary>Shows the frequency tooltip next to the pointer.</summary>
-        private void ShowTooltip()
+        /// <summary>
+        /// Shows the frequency readout only while the pointer is over the ATC name — the part to the
+        /// left of the colon. The readout belongs to that name; over the callsigns it would only get
+        /// in the way, so there it is hidden.
+        /// </summary>
+        private void UpdateTooltip(Point position)
         {
-            _tooltip.Track(_row == null ? null : _row.Tooltip);
+            if (_row == null || !IsOverLabel(position))
+            {
+                _tooltip.Hide();
+                return;
+            }
+
+            _tooltip.Track(_row.Tooltip);
+        }
+
+        /// <summary>True when the pointer is inside the name, i.e. left of the colon.</summary>
+        private bool IsOverLabel(Point position)
+        {
+            var name = _row == null ? null : _row.Label;
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            if (position.X < LeftPadding)
+            {
+                return false;
+            }
+
+            // The name sits on the first line; the lines below it carry wrapped callsigns only.
+            var line = Font == null ? 14 : Font.Height;
+            if (position.Y >= VerticalPadding + line)
+            {
+                return false;
+            }
+
+            var width = TextRenderer.MeasureText(
+                name,
+                Font,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFlags).Width;
+
+            return position.X < LeftPadding + width;
         }
 
         protected override void OnPaint(PaintEventArgs eventArgs)

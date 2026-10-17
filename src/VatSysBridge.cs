@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -304,6 +304,46 @@ namespace RDF.VatSys.Plugin
             catch
             {
                 // Network.Instance is null before the network is set up; treat it as disconnected.
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The real name of the pilot flying the aircraft selected on the radar screen, or null
+        /// when nothing is selected, the aircraft has no online pilot, or the network is down.
+        ///
+        /// This is the same "pilot name" the vatSys Supervisor Help window shows after the
+        /// callsign: it reads <c>pilot.Callsign + " - " + pilot.RealName</c>
+        /// (<c>RequestHelpWindow.cs:181</c>). <c>Track.GetPilot()</c> and
+        /// <c>NetworkPilot.RealName</c> are both public, so no reflection is needed; GetPilot()
+        /// does touch <c>Network.Instance</c>, which is null before the network is set up.
+        /// </summary>
+        internal static string GetSelectedTrackPilotName()
+        {
+            try
+            {
+                if (!Network.IsConnected)
+                {
+                    return null;
+                }
+
+                var track = MMI.SelectedTrack;
+                if (track == null)
+                {
+                    return null;
+                }
+
+                var pilot = track.GetPilot();
+                if (pilot == null || string.IsNullOrEmpty(pilot.RealName))
+                {
+                    return null;
+                }
+
+                return pilot.RealName.Trim();
+            }
+            catch
+            {
+                // No pilot, or the network is not up; the readout simply stays empty.
                 return null;
             }
         }

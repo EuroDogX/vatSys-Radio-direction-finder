@@ -29,6 +29,8 @@ namespace RDF.VatSys.Plugin
         private bool _centred;
         private FollowTooltip _follow;
         private string _hoverText;
+        private Rectangle _hoverArea;
+        private bool _hasHoverArea;
 
         internal LineLabel()
         {
@@ -59,6 +61,27 @@ namespace RDF.VatSys.Plugin
             _follow = new FollowTooltip(tooltip, this);
         }
 
+        /// <summary>
+        /// Restricts the readout to one span of the line, in control coordinates. The line as a
+        /// whole keeps the full window width, so without this the readout would appear anywhere on
+        /// it; with it only the part that carries the value reacts, which is what the mouse should
+        /// find.
+        ///
+        /// A null or empty span removes the restriction.
+        /// </summary>
+        internal void SetHoverSpan(int left, int width)
+        {
+            if (width <= 0)
+            {
+                _hasHoverArea = false;
+                _hoverArea = Rectangle.Empty;
+                return;
+            }
+
+            _hoverArea = new Rectangle(left, 0, width, Math.Max(1, Height));
+            _hasHoverArea = true;
+        }
+
         protected override void OnMouseEnter(EventArgs eventArgs)
         {
             base.OnMouseEnter(eventArgs);
@@ -82,10 +105,25 @@ namespace RDF.VatSys.Plugin
 
         private void TrackTooltip()
         {
-            if (_follow != null)
+            if (_follow == null)
             {
-                _follow.Track(_hoverText);
+                return;
             }
+
+            if (string.IsNullOrEmpty(_hoverText))
+            {
+                _follow.Hide();
+                return;
+            }
+
+            // Only the span that carries the value reacts; the rest of the line stays inert.
+            if (_hasHoverArea && !_hoverArea.Contains(PointToClient(Cursor.Position)))
+            {
+                _follow.Hide();
+                return;
+            }
+
+            _follow.Track(_hoverText);
         }
 
         /// <summary>The line to draw.</summary>

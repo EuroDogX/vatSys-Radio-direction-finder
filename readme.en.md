@@ -45,11 +45,14 @@ EGLL_N_TWR: CCA174 ,  CES123
 | Callsigns | the stations **most recently** heard on that frequency. The first follows the colon with no space; the rest wrap onto the next line only when they no longer fit, separated by `,` when they share a line |
 | Yellow callsign | that station is transmitting **right now**. When it stops only the highlight goes away, the callsign stays on the row |
 | `--` | nothing was ever heard on that frequency |
-| Hovering a frequency row | a floating frequency readout that **follows the mouse** |
+| Hovering the ATC name | **only the characters to the left of the colon** show that frequency's value, following the mouse; the colon and the callsigns do not |
 | `SELECTED:` | the callsign selected on the radar screen, or `--`. **Cleared as soon as the VATSIM connection drops** |
-| Hovering `SELECTED:` | a floating readout of the selected callsign, following the mouse (same as the frequency rows) |
+| Hovering the callsign | **only the characters after `SELECTED:`** show the pilot's name (the VATSIM RealName, e.g. `JIADING ZBAA`), following the mouse; the `SELECTED:` caption and the empty space to its right do not |
 | `T` button | toggles "keep above the vatSys windows", **off** by default; the state is shown by colour only |
 | Title bar | minimise and close buttons; the size cannot be changed by dragging |
+
+Both readouts decide their hit area from the **measured width of the text** (`TextRenderer`, no padding), not
+from the reserved column, so a short name does not leave a dead trigger area to its right.
 
 Placeholders for the empty states (same font size as the entries, one line, centred):
 
@@ -85,6 +88,10 @@ active label definition contains an item of type `RDF`. Ignore it if you do not 
   `FrequencyBoard.Row`); only the **highlight** follows `VSCSFrequency.Receiving`.
 * **Selected aircraft**: `MMI.SelectedTrack` is public static (`MMI.cs:850`), and `Track.GetFDR(bool)` and
   `Track.GetLocation()` are public too — this needs **no reflection**.
+* **Pilot name**: the name in the readout comes from `Track.GetPilot().RealName` (`Track.cs:315`,
+  `NetworkPilot.RealName`, both public). vatSys shows it the same way in its own Supervisor Help window:
+  `pilot.Callsign + " - " + pilot.RealName` (`RequestHelpWindow.cs:181`). Without an online pilot (a flight
+  plan only, for example) the readout falls back to the callsign.
 * **Connection state**: `Network.IsConnected` (`Network.cs:327`) tells whether VATSIM is connected. After a
   disconnect vatSys keeps its track list and `SelectedTrack`, so the plug-in has to clear `SELECTED:`
   itself, otherwise an aircraft that has already left stays on screen. vatSys also empties the VSCS

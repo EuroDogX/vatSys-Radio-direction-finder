@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -31,8 +31,11 @@ namespace RDF.VatSys.Plugin
         /// <summary>The window is always this wide; callsigns wrap rather than widen it.</summary>
         private const int ClientWidth = 220;
 
-        /// <summary>Extra pixels before the "Selected:" text, on top of the entry column.</summary>
+        /// <summary>Extra pixels before the "SELECTED:" text, on top of the entry column.</summary>
         private const int SelectedLeftPadding = 3;
+
+        /// <summary>The caption in front of the selected callsign, including its trailing space.</summary>
+        private const string SelectedCaption = "SELECTED: ";
 
         private readonly RdfPlugin _plugin;
         private readonly FrequencyBoard _board = new FrequencyBoard();
@@ -171,7 +174,7 @@ namespace RDF.VatSys.Plugin
             // A LineLabel, not a Label: it starts its text at x = 0 with NoPadding, exactly like a
             // frequency entry does, so "Selected:" lines up with the labels below it.
             _choosed = new LineLabel();
-            _choosed.Line = "SELECTED: " + RowView.EmptyCallsigns;
+            _choosed.Line = SelectedCaption + RowView.EmptyCallsigns;
             _choosed.Dock = DockStyle.Fill;
             _choosed.LeftPadding = SelectedLeftPadding;
             _choosed.ForeColor = Colours.GetColour(Colours.Identities.NonInteractiveText);
@@ -237,9 +240,14 @@ namespace RDF.VatSys.Plugin
         }
 
         /// <summary>
-        /// Refreshes the "Selected:" line. The text carries the callsign and the colour carries
+        /// Refreshes the "SELECTED:" line. The text carries the callsign and the colour carries
         /// whether anything is selected at all: with nothing selected the line is drawn in the
         /// non-interactive colour, exactly like the T button while keep-above is off.
+        ///
+        /// Hovering the callsign field itself reads out the pilot's real name — the same name
+        /// vatSys shows in its Supervisor Help window — because the callsign is already on the
+        /// line. The rest of the line (the "SELECTED:" caption and the empty space to its right)
+        /// stays inert.
         /// </summary>
         private void UpdateChoosed()
         {
@@ -248,11 +256,53 @@ namespace RDF.VatSys.Plugin
 
             // The text and the colour are updated independently: the colour must change even when
             // the text does not (a callsign can be lost while the text stays the same shape).
-            _choosed.Line = "SELECTED: " + (selected ? callsign : RowView.EmptyCallsigns);
+            var line = SelectedCaption + (selected ? callsign : RowView.EmptyCallsigns);
+            _choosed.Line = line;
             _choosed.ForeColor = selected
                 ? Colours.GetColour(Colours.Identities.InteractiveText)
                 : Colours.GetColour(Colours.Identities.NonInteractiveText);
-            _choosed.HoverText = selected ? callsign : null;
+
+            if (!selected)
+            {
+                _choosed.HoverText = null;
+                _choosed.SetHoverSpan(0, 0);
+                return;
+            }
+
+            // The pilot name is the useful readout here; when the aircraft has no online pilot (a
+            // prefile, or a non-network track) the callsign is shown so hovering is never dead.
+            var pilotName = VatSysBridge.GetSelectedTrackPilotName();
+            _choosed.HoverText = string.IsNullOrEmpty(pilotName) ? callsign : pilotName;
+
+            // The readout reacts to the callsign characters only, not to the whole line.
+            //
+            // The callsign always sits at the end of the line, so its left edge is derived from the
+            // end: full width minus callsign width. Measuring the caption on its own would be
+            // wrong, because TextRenderer drops the width of the trailing space after "SELECTED:".
+            var callsignWidth = MeasureText(callsign);
+            var callsignLeft = MeasureText(line) - callsignWidth;
+            _choosed.SetHoverSpan(SelectedLeftPadding + callsignLeft, callsignWidth);
+        }
+
+        /// <summary>
+        /// Width of a text in the font this window actually draws with, measured exactly the way
+        /// <see cref="LineLabel"/> draws it: <see cref="TextRenderer"/> with no padding. A
+        /// <c>Graphics.MeasureString</c> based measurement is a few pixels wider and would put the
+        /// hover area off the characters.
+        /// </summary>
+        private int MeasureText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return 0;
+            }
+
+            var font = _choosed == null ? Font : _choosed.Font;
+            return TextRenderer.MeasureText(
+                text,
+                font,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
         }
 
         /// <summary>Reads the VSCS frequency list and brings the rows in line with it.</summary>
