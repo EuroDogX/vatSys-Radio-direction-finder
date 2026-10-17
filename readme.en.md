@@ -102,6 +102,66 @@ active label definition contains an item of type `RDF`. Ignore it if you do not 
 * **Window type**: derives from `vatsys.BaseForm` and is shown with `Show(main)` + `MMI.EnsureWindowVisible`,
   exactly like vatSys' own tool windows (native title bar, minimise button).
 
+## When a circle is drawn: the rule and the two traps
+
+A callsign on a frequency is treated as transmitting — and therefore gets a circle — only when **all** of this
+holds:
+
+```csharp
+// TransmissionTracker.Read()
+if (!frequency.Receive || !frequency.Receiving)  // (1) listening, and vatSys says somebody is heard now
+    continue;
+var receiving = frequency.ReceivingCallsigns;    // (2) the callsign list is not empty
+```
+
+Both flags have to be checked, because each one stops a different kind of stale data:
+
+| Symptom | Cause | Stopped by |
+| --- | --- | --- |
+| Circle stays on screen after RX is switched off while somebody is talking on 121.65 | `ReceivingCallsigns` is written in exactly one place, the AFV callback (`AFV.cs:508`). Once RX is off the transceiver stops reporting, the callback stops, and the list **freezes** at that moment | `Receive == false` |
+| After switching RX back on, a circle is drawn although nobody is talking | Switching RX off only clears the `Receiving` flag (`VSCSFrequency.cs:82-85`); the **list is untouched**. With RX back on `Receive` is true again, so the frozen list looks like a fresh transmission | `Receiving == false` |
+
+`Receiving` and the list are maintained together by the same callback (`AFV.cs:509-516`: true when the reported
+list is non-empty, false when it is empty), so it is the authoritative "vatSys considers somebody audible right
+now". Polling runs every 100 ms, so a circle disappears within 100 ms of the frequency being closed or the
+transmission ending.
+
+## Known boundary: HF frequencies with squelch off
+
+This is the one combination the rule above cannot cover, and it **only affects HF frequencies, i.e. below
+30 MHz**. VHF (121.65, for example) is unaffected.
+
+For `IsHF && !UseHfSquelch`, vatSys does three special things:
+
+| Location | Behaviour |
+| --- | --- |
+| `AFV.cs:506` | the **callsign callback is skipped entirely**, so `ReceivingCallsigns` is never updated and stays at its default empty list (`VSCSFrequency.cs:132`) |
+| `AFV.cs:346` | a client restart does not reset `Receiving` either |
+| `VSCSFrequency.cs:86-89` | switching RX on **forces** `receiving = true` (no squelch means the channel is always open, hence always "audible") |
+
+The third row is the important one: for such a frequency `Receiving` degrades from "somebody is transmitting"
+into "the channel is open", and is no longer an event-driven, momentary value.
+
+| Situation | List | Rule | Result |
+| --- | --- | --- | --- |
+| HF, no squelch, normal use | always empty | passes | empty list → **no circle** |
+| HF, squelch on, somebody talks | updated normally | passes | circle drawn normally |
+| HF with squelch on, somebody talks, then squelch is switched **off** mid-transmission | frozen, non-empty | passes | ⚠️ the circle stays until squelch goes back on and that station keys up again, or the frequency is closed/removed |
+
+The third row is the actual boundary: the frozen list and a permanently true `Receiving` hold at the same time,
+so all three readable states look "live" and the plug-in has no local information that could tell it otherwise.
+`IsHF` (`VSCSFrequency.cs:69`) and the squelch setting (`AFV.UseHfSquelch`, `AFV.cs:116-126`, persisted in
+`Settings.Default.HfSquelch` and exposed in the vatSys audio settings) are both readable, but the plug-in
+**deliberately does nothing extra**: on VHF the two flags are already complete, and on HF only the transition
+above is affected.
+
+If HF direction finding is ever needed, one line in `Read()` would do it, either way:
+
+* `if (frequency.IsHF) continue;` — never draw on HF, the most predictable option;
+* skip HF only while its squelch is off — keeps HF working with squelch on, but `AudioConfig` is not part of
+  vatSys' public surface, so it would need reflection. That is a dependency on an internal implementation and
+  could silently degrade into "nothing on HF at all" after a vatSys update.
+
 ## How the drawing works
 
 The vatSys plugin API has no drawing interface, so a Harmony postfix is attached to
@@ -190,6 +250,8 @@ The DLL is locked while vatSys runs: close vatSys first, or rename the old files
   (`Audio.cs:408-413`), which empties the VSCS frequency list. The frequency rows therefore disappear
   together with the callsigns latched on them, `SELECTED:` is cleared as well, and the window shows
   `VSCS NO FREQ`. After reconnecting AFV fetches the list again and everything comes back on its own.
+* **HF frequencies with squelch off never get a circle**, and in one transition case a circle can stay behind —
+  see "Known boundary: HF frequencies with squelch off".
 
 ## Layout
 

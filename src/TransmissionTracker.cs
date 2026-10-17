@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using vatsys;
 
@@ -194,6 +194,30 @@ namespace RDF.VatSys.Plugin
                 {
                     var frequency = frequencies[i];
                     if (frequency == null)
+                    {
+                        continue;
+                    }
+
+                    // The callsign list is only trusted while vatSys itself says this frequency is
+                    // listening AND hearing somebody right now.
+                    //
+                    // Both flags are needed, and the reason is the same for both:
+                    //
+                    // * `ReceivingCallsigns` is written in exactly one place, the AFV callback
+                    //   (AFV.cs:508). That callback stops arriving for a transceiver that stopped
+                    //   listening, so the list keeps its last content forever - switching RX off
+                    //   while someone was keyed froze that caller's callsign in the list.
+                    // * Switching RX off only clears the `Receiving` flag (VSCSFrequency.cs:82-85);
+                    //   the list is untouched. Switching RX back on therefore made the frozen
+                    //   callsign look like a live transmission again, which drew a circle for a
+                    //   station that had long stopped talking.
+                    //
+                    // `Receiving` is set from the same AFV callback as the list (AFV.cs:509-516:
+                    // true when the reported list is non-empty, false when it is empty), so it is
+                    // the authoritative "somebody is being heard right now". Requiring it means the
+                    // circles follow what vatSys considers audible: closing a frequency stops them
+                    // at once, and reopening it shows nothing until a caller actually keys up again.
+                    if (!frequency.Receive || !frequency.Receiving)
                     {
                         continue;
                     }

@@ -94,6 +94,58 @@ vatSys 不会自动显示它——只有当前生效的标牌定义里包含一�
 * **窗口类型**：继承 `vatsys.BaseForm`，用 `Show(main)` + `MMI.EnsureWindowVisible` 显示，与 vatSys 自己的
   工具窗口一致（原生标题栏、最小化按钮）。
 
+## 圆圈何时画：判据与两个坑
+
+插件只在**同时满足**下面两条时，把某频率上的呼号当作"正在发话"并画圈：
+
+```csharp
+// TransmissionTracker.Read()
+if (!frequency.Receive || !frequency.Receiving)  // ① 在收听 且 vatSys 说此刻听到了人
+    continue;
+var receiving = frequency.ReceivingCallsigns;    // ② 呼号列表非空
+```
+
+两个标志都必须查，因为它们各自挡住一类"陈数据"：
+
+| 现象 | 原因 | 由谁挡住 |
+| --- | --- | --- |
+| 有人在 121.65 发话时关掉 RX，圈一直不消失 | `ReceivingCallsigns` 只在 AFV 回调里写（`AFV.cs:508`）；关 RX 后收发机不再上报，回调停止，列表**冻结**在关闭那一刻 | `Receive == false` |
+| 重新打开 RX 后，明明没人说话也在画圈 | 关 RX 只清 `Receiving` 标志（`VSCSFrequency.cs:82-85`），**列表不动**；重开 RX 后 `Receive` 又变 true，冻结的旧列表被当成新的发话 | `Receiving == false` |
+
+`Receiving` 与列表由同一个回调成对维护（`AFV.cs:509-516`：列表非空置 true、为空置 false），所以它是
+"vatSys 认为此刻有人在讲"的权威信号。轮询间隔 100 ms，因此关频率/停话后最多 100 ms 圈就消失。
+
+## 已知边界：HF 频率 + 关闭静噪
+
+这是上面判据覆盖不到的唯一组合，**只影响低于 30 MHz 的 HF 频率**，VHF（例如 121.65）不受影响。
+
+vatSys 对 `IsHF && !UseHfSquelch` 有三个特殊行为：
+
+| 位置 | 行为 |
+| --- | --- |
+| `AFV.cs:506` | **呼号回调被整体跳过**，`ReceivingCallsigns` 永不更新，停在默认的空列表（`VSCSFrequency.cs:132`） |
+| `AFV.cs:346` | 客户端重启时也不会把 `Receiving` 复位 |
+| `VSCSFrequency.cs:86-89` | 打开 RX 时**强制** `receiving = true`（无静噪=频道常开，永远"听得见"） |
+
+第三条是关键：对这类频率，`Receiving` 从"有人正在发话"退化成了"频道是打开的"，不再是事件驱动的瞬时值。
+
+| 场景 | 列表 | 判据 | 结果 |
+| --- | --- | --- | --- |
+| HF + 无静噪，正常使用 | 永远空 | 通过 | 列表空 → **不画圈** |
+| HF + 静噪开启，有人发话 | 正常更新 | 通过 | 正常画圈 |
+| HF 静噪开启时有人发话，中途**关掉静噪** | 冻结非空 | 通过 | ⚠️ 圈会留住，直到静噪开回去让对方再发一次，或关闭/移除该频率 |
+
+第三行是真正的边界：列表冻结与 `Receiving` 恒真同时成立，三个可读状态看起来都"正常"，插件没有任何本地
+信息能分辨这是陈数据。`IsHF`（`VSCSFrequency.cs:69`）与静噪设置（`AFV.UseHfSquelch`，`AFV.cs:116-126`，
+持久化于 `Settings.Default.HfSquelch`，界面在 vatSys 音频设置里）都读得到，但插件**目前不做额外处理**：
+VHF 上两道门已经完备，HF 只在上述过渡情形才有影响。
+
+若以后确实需要 HF 的测向，可在 `Read()` 里加一行，二选一：
+
+* `if (frequency.IsHF) continue;` —— HF 一律不画圈，最确定；
+* 只在 HF 关静噪时跳过 —— 保留 HF 开静噪时的功能，但 `AudioConfig` 不在 vatSys 的公开类型里，需要反射，
+  属于对内部实现的依赖，vatSys 改版后可能静默退化成"HF 全不画"。
+
 ## 绘制实现
 
 vatSys 插件 API 没有绘图接口，因此用 Harmony 给 `vatsys.ASDControlDX.PaintASDTracks` 与
@@ -169,6 +221,7 @@ vatSys 运行中 DLL 会被占用：先关闭 vatSys，或把旧文件改名成 
 * **断开 VATSIM 后窗口会变成空状态**，这是 vatSys 自己的行为：AFV 断开且网络未连接时会调用
   `Audio.UnloadFrequencies()`（`Audio.cs:408-413`）把 VSCS 频率列表清空，于是频率行连同行上锁存的呼号
   一起消失，`SELECTED:` 也同时清空，窗口显示 `VSCS NO FREQ`。重连后列表由 AFV 重新取回，自动恢复。
+* **HF 频率且关闭静噪时不会有圈**，个别情况下可能留住一个圈——详见「已知边界：HF 频率 + 关闭静噪」。
 
 ## 目录
 
