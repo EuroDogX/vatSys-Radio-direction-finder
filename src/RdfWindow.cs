@@ -55,6 +55,17 @@ namespace RDF.VatSys.Plugin
         {
             _plugin = plugin;
 
+            // The floating tooltip follows the profile too: Window Backgrounds behind Interactive Text,
+            // the same pair the window itself uses, rather than the system's yellow tooltip.
+            try
+            {
+                _tooltip.BackColor = Colours.GetColour(Colours.Identities.WindowBackground);
+                _tooltip.ForeColor = Colours.GetColour(Colours.Identities.InteractiveText);
+            }
+            catch
+            {
+            }
+
             // The native vatSys window chrome: BaseForm already applies the vatSys window
             // background, border, title and button colours plus the vatSys window font, so no
             // colour or font is set here.
