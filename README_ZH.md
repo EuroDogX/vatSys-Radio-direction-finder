@@ -108,6 +108,42 @@ Windows ▸ RX List    打开频率窗口
 
 `!` 在最后一次发话后保留 1500 ms，不会每按一次 PTT 就闪一下。
 
+### 插件 API（供其它插件调用）
+
+最近 10 个发过话的机组——以及各自最后一次是在哪个频率发的——通过一组只读静态成员公开，其它 vatSys 插件
+不需要编译期引用就能读取。程序集名 `Radio direction finder`，类型 `RDF.VatSys.Plugin.RdfApi`
+（API 版本 1）。
+
+| 成员 | 返回 |
+|---|---|
+| `GetRecentTransmissions()` | `TransmissionRecord[]`，每机组一条，最近的在前，最多 10 条 |
+| `GetRecentTransmissions(int count)` | 最新的 `count` 条 |
+| `GetRecentCallsigns()` | 这些记录的呼号，最近的在前 |
+| `ClearRecentTransmissions()` | 清空历史 |
+| `HistoryCapacity`（const） | `10` |
+| `ApiVersion`（const） | `1` |
+
+`TransmissionRecord` 提供 `Callsign`、`FrequencyName`、`Frequency`（Hz）、`FrequencyText`
+（`"121.650"`）、`StartedUtc`，以及可读的 `ToString()`（`"CCA174 on EGLL_N_TWR"`）。
+
+其它插件用反射读取（插件之间只能这样取）：
+
+```csharp
+var assembly = Array.Find(AppDomain.CurrentDomain.GetAssemblies(),
+    a => a.GetName().Name == "Radio direction finder");
+var api = assembly == null ? null : assembly.GetType("RDF.VatSys.Plugin.RdfApi");
+var get = api == null ? null : api.GetMethod("GetRecentTransmissions", Type.EmptyTypes);
+var records = get == null ? null : (Array)get.Invoke(null, null);
+```
+
+记录规则：
+
+* 列表里是**机组**而不是每次发话：一个呼号只出现一次。以 `ZBAA_TWR` 为例，CCA1 先发话、CCA2 后发话、
+  CCA1 又发话，结果就是 `CCA1, CCA2` —— 再次发话是把该机组**提到最前**，而不是多记一条；
+* 每次发话都会刷新这条记录：带上该机组**最近一次**发话的频率；同一机组的一次长时间发话仍然只占一条；
+* 已经有 9 个机组比它更晚发话时，该机组会被挤出列表；
+* 列表最新在前、上限 10 条，满了就丢掉最旧的一条；
+* 所有成员线程安全，在没有听到任何发话时、以及 VATSIM 断开时，都返回空数组（不会返回 null）。
 ## 工作原理
 
 ### 数据来源
@@ -209,7 +245,7 @@ vatSys 对 `IsHF && !UseHfSquelch` 有三个特殊行为：
 
 | 路径 | 内容 |
 |---|---|
-| `src\` | 源码，15 个文件（见下） |
+| `src\` | 源码，16 个文件（见下） |
 | `lib\` | `0Harmony.dll`，构建时引用并随产物分发 |
 | `selftest\` | `run.ps1` + `SelfTest.cs`（两个文件并排）；测试程序编译到系统临时目录，不写入仓库 |
 | `dist\` | 构建产物，即分发包；由 `build.ps1` 生成 |
@@ -224,7 +260,8 @@ vatSys 对 `IsHF && !UseHfSquelch` 有三个特殊行为：
 |---|---|
 | `RdfPlugin.cs` | MEF 入口，`IPlugin` / `ILabelPlugin` 实现，总开关与窗口打开 |
 | `RdfRenderer.cs` | Harmony 后置补丁与 Direct2D 圆圈绘制 |
-| `TransmissionTracker.cs` | 每 100 ms 轮询 VSCS，产出不可变发话快照 |
+| TransmissionTracker.cs | 每 100 ms 轮询 VSCS，产出不可变快照并喂给发话历史 |
+| `TransmissionHistory.cs` | 最近 10 个发过话的机组（按呼号去重），以及供其它插件读取的公开 `RdfApi` |
 | `FrequencyBoard.cs` | RX List 的数据模型：显示哪些频率、锁存呼号、谁在高亮 |
 | `RdfWindow.cs` | `BaseForm` 窗口：表头、布局换行、高度自适应、两个定时器 |
 | `RowView.cs` | 单个频率行的自绘控件（文本用 `TextRenderer`，无额外内边距） |

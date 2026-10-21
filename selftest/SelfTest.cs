@@ -176,6 +176,9 @@ internal static class SelfTest
             Section("Tracker state (behaviour)");
             CheckTracker(assembly);
 
+            Section("Transmission history (API)");
+            CheckTransmissionHistory(assembly);
+
             Section("Frequency board (behaviour)");
             CheckFrequencyBoard(assembly);
 
@@ -292,12 +295,42 @@ internal static class SelfTest
         Check("assembly name is \"" + ExpectedAssemblyName + "\"",
             string.Equals(name.Name, ExpectedAssemblyName, StringComparison.Ordinal),
             name.Name);
-        Check("assembly version is 1.0.0.0",
-            name.Version != null && name.Version.ToString() == "1.0.0.0",
-            name.Version == null ? "null" : name.Version.ToString());
+
+        // The version itself is bumped in AssemblyInfo.cs, so it is not pinned here: what matters
+        // is that it is declared and agrees with the file version, which would catch a forgotten
+        // bump of one of the two. The file version may carry an extra revision, hence the first
+        // three components.
+        var fileVersion = ReadFileVersion(assembly);
+        Check("assembly version agrees with its file version",
+            name.Version != null && fileVersion != null &&
+            name.Version.Major == fileVersion.Major &&
+            name.Version.Minor == fileVersion.Minor &&
+            name.Version.Build == fileVersion.Build,
+            (name.Version == null ? "null" : name.Version.ToString()) + " / " +
+            (fileVersion == null ? "no file version" : fileVersion.ToString()));
+
         Check("assembly targets x86",
             name.ProcessorArchitecture == ProcessorArchitecture.X86,
             name.ProcessorArchitecture.ToString());
+    }
+
+    /// <summary>The AssemblyFileVersion declared in the plugin, or null when it has none.</summary>
+    private static Version ReadFileVersion(Assembly assembly)
+    {
+        var attributes = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyFileVersionAttribute), false);
+        if (attributes == null || attributes.Length == 0)
+        {
+            return null;
+        }
+
+        var attribute = attributes[0] as System.Reflection.AssemblyFileVersionAttribute;
+        if (attribute == null || string.IsNullOrEmpty(attribute.Version))
+        {
+            return null;
+        }
+
+        Version parsed;
+        return Version.TryParse(attribute.Version, out parsed) ? parsed : null;
     }
 
     private static void CheckDrawingRules(Assembly assembly)
@@ -641,6 +674,158 @@ internal static class SelfTest
         Check("the tracker exposes Current and Previous", current != null && previous != null);
         Check("the callsign index is built case insensitively",
             IsCaseInsensitiveIndex(assembly));
+    }
+
+    /// <summary>
+    /// The rolling "last 10 transmissions" list and the public <c>RdfApi</c> that exposes it to
+    /// other plugins. The history logic is pure, so it is driven with synthetic snapshots here —
+    /// no vatSys and no AFV needed.
+    /// </summary>
+    private static void CheckTransmissionHistory(Assembly assembly)
+    {
+        var apiType = FindType(assembly, "RdfApi");
+        var historyType = FindType(assembly, "TransmissionHistory");
+        var recordType = FindType(assembly, "TransmissionRecord");
+        if (apiType == null || historyType == null || recordType == null)
+        {
+            Check("RdfApi, TransmissionHistory and TransmissionRecord exist", false);
+            return;
+        }
+
+        Check("RdfApi, TransmissionHistory and TransmissionRecord exist", true);
+        Check("RdfApi is public", apiType.IsPublic);
+        Check("TransmissionRecord is public", recordType.IsPublic);
+        Check("TransmissionHistory stays internal", !historyType.IsPublic);
+
+        var getRecent = apiType.GetMethod("GetRecentTransmissions", AllMembers, null, Type.EmptyTypes, null);
+        var getRecentCount = apiType.GetMethod("GetRecentTransmissions", AllMembers, null, new[] { typeof(int) }, null);
+        var getCallsigns = apiType.GetMethod("GetRecentCallsigns", AllMembers, null, Type.EmptyTypes, null);
+        var clear = apiType.GetMethod("ClearRecentTransmissions", AllMembers, null, Type.EmptyTypes, null);
+        Check("RdfApi exposes GetRecentTransmissions(), GetRecentTransmissions(int), GetRecentCallsigns() and ClearRecentTransmissions()",
+            getRecent != null && getRecentCount != null && getCallsigns != null && clear != null);
+
+        var capacityField = apiType.GetField("HistoryCapacity", AllMembers);
+        var versionField = apiType.GetField("ApiVersion", AllMembers);
+        Check("the API remembers the last 10 transmissions",
+            capacityField != null && Convert.ToInt32(capacityField.GetValue(null), CultureInfo.InvariantCulture) == 10,
+            capacityField == null ? "no HistoryCapacity" : Convert.ToString(capacityField.GetValue(null), CultureInfo.InvariantCulture));
+        Check("the API is versioned", versionField != null);
+
+        var historyCtor = historyType.GetConstructor(AllMembers, null, new[] { typeof(int) }, null);
+        var observe = historyType.GetMethod("Observe", AllMembers, null, new[] { FindType(assembly, "TransmissionSnapshot") }, null);
+        var recentProperty = historyType.GetProperty("Recent", AllMembers);
+        if (historyCtor == null || observe == null || recentProperty == null)
+        {
+            Check("the history can be driven with snapshots", false);
+            return;
+        }
+
+        var history = historyCtor.Invoke(new object[] { 10 });
+        Func<object[]> recent = () => (object[])recentProperty.GetValue(history, null);
+        Action<Station[]> feed = stations => observe.Invoke(history, new[] { CreateSnapshot(assembly, stations) });
+        var callsignOf = new Func<object, string>(record => Convert.ToString(recordType.GetProperty("Callsign").GetValue(record, null)));
+
+        // One transmission is one record.
+        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
+        Check("a transmission is recorded", recent().Length == 1, recent().Length.ToString());
+        Check("the record carries the callsign and the frequency",
+            recent().Length == 1 && callsignOf(recent()[0]) == "CCA174" &&
+            Convert.ToUInt32(recordType.GetProperty("Frequency").GetValue(recent()[0], null), CultureInfo.InvariantCulture) == 121650000u);
+        Check("the record formats the frequency",
+            recent().Length == 1 &&
+            Convert.ToString(recordType.GetProperty("FrequencyText").GetValue(recent()[0], null)) == "121.650");
+        Check("the record reads well",
+            recent().Length == 1 && Convert.ToString(recent()[0]) == "CCA174 on EGLL_N_TWR",
+            recent().Length == 1 ? Convert.ToString(recent()[0]) : "no record");
+
+        // AFV reports callsigns verbatim, so the API must strip surrounding whitespace itself:
+        // a consumer reading GetRecentCallsigns() has to get a clean value it can compare.
+        var padded = historyCtor.Invoke(new object[] { 10 });
+        observe.Invoke(padded, new[]
+        {
+            CreateSnapshot(assembly, new[] { new Station("  CCA174  ", "  EGLL_N_TWR  ", 121650000u, true) })
+        });
+        var paddedRecent = (object[])recentProperty.GetValue(padded, null);
+        Check("a callsign is stored without surrounding whitespace",
+            paddedRecent.Length == 1 && callsignOf(paddedRecent[0]) == "CCA174",
+            paddedRecent.Length == 1 ? "[" + callsignOf(paddedRecent[0]) + "]" : paddedRecent.Length.ToString());
+        Check("a frequency name is stored without surrounding whitespace",
+            paddedRecent.Length == 1 &&
+            Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(paddedRecent[0], null)) == "EGLL_N_TWR",
+            paddedRecent.Length == 1
+                ? "[" + Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(paddedRecent[0], null)) + "]"
+                : paddedRecent.Length.ToString());
+
+        // The same station still talking is the same transmission, not a new one.
+        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
+        Check("a continuing transmission is not recorded twice", recent().Length == 1, recent().Length.ToString());
+
+        // Newest first: a second station takes the front.
+        feed(new[]
+        {
+            new Station("CCA174", "EGLL_N_TWR", 121650000u, true),
+            new Station("BAW12", "EGLL_3_GND", 121900000u, true)
+        });
+        Check("the newest transmission comes first",
+            recent().Length == 2 && callsignOf(recent()[0]) == "BAW12" && callsignOf(recent()[1]) == "CCA174",
+            recent().Length == 2 ? callsignOf(recent()[0]) + ", " + callsignOf(recent()[1]) : recent().Length.ToString());
+
+        // ZBAA_TWR, the case that was asked for: CCA1, then CCA2, then CCA1 again has to read
+        // "CCA1, CCA2" — a station is listed once and moves to the front when it talks again.
+        var zbaa = historyCtor.Invoke(new object[] { 10 });
+        Func<object[]> zbaaRecent = () => (object[])recentProperty.GetValue(zbaa, null);
+        Action<Station[]> feedZbaa = stations => observe.Invoke(zbaa, new[] { CreateSnapshot(assembly, stations) });
+        feedZbaa(new[] { new Station("CCA1", "ZBAA_TWR", 118900000u, true) });
+        feedZbaa(new Station[0]);
+        feedZbaa(new[] { new Station("CCA2", "ZBAA_TWR", 118900000u, true) });
+        feedZbaa(new Station[0]);
+        feedZbaa(new[] { new Station("CCA1", "ZBAA_TWR", 118900000u, true) });
+        Check("a station that talks again is not listed twice",
+            zbaaRecent().Length == 2, zbaaRecent().Length.ToString());
+        Check("a station that talks again moves to the front",
+            zbaaRecent().Length == 2 && callsignOf(zbaaRecent()[0]) == "CCA1" && callsignOf(zbaaRecent()[1]) == "CCA2",
+            zbaaRecent().Length == 2 ? callsignOf(zbaaRecent()[0]) + ", " + callsignOf(zbaaRecent()[1]) : zbaaRecent().Length.ToString());
+
+        // Silence, then the same station again: same single entry, moved to the front.
+        feed(new Station[0]);
+        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
+        Check("talking again after a pause does not add an entry", recent().Length == 2, recent().Length.ToString());
+        Check("talking again after a pause moves the station to the front",
+            recent().Length == 2 && callsignOf(recent()[0]) == "CCA174" && callsignOf(recent()[1]) == "BAW12",
+            recent().Length == 2 ? callsignOf(recent()[0]) + ", " + callsignOf(recent()[1]) : recent().Length.ToString());
+
+        // Same aircraft on another frequency: still one entry, now carrying the new frequency.
+        var beforeMove = recent().Length;
+        feed(new[] { new Station("BAW12", "EGLL_N_TWR", 121650000u, true) });
+        Check("the same callsign on another frequency is not added twice",
+            recent().Length == beforeMove, recent().Length.ToString());
+        Check("the entry takes the frequency of the latest transmission",
+            recent().Length == beforeMove && callsignOf(recent()[0]) == "BAW12" &&
+            Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(recent()[0], null)) == "EGLL_N_TWR",
+            recent().Length >= 1 ? Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(recent()[0], null)) : "none");
+
+        // Capacity: only the last ten are kept, oldest dropped.
+        var twelve = historyCtor.Invoke(new object[] { 10 });
+        Func<object[]> twelveRecent = () => (object[])recentProperty.GetValue(twelve, null);
+        for (var i = 0; i < 12; i++)
+        {
+            observe.Invoke(twelve, new[] { CreateSnapshot(assembly, new[] { new Station("T" + i, "F", 100000000u + (uint)i, true) }) });
+        }
+        Check("the history is capped at 10", twelveRecent().Length == 10, twelveRecent().Length.ToString());
+        Check("the oldest transmissions are the ones dropped",
+            twelveRecent().Length == 10 && callsignOf(twelveRecent()[0]) == "T11" && callsignOf(twelveRecent()[9]) == "T2");
+
+        // The public API must answer even when the plugin has never seen a transmission.
+        try
+        {
+            var empty = getRecent.Invoke(null, null) as Array;
+            Check("the API never returns null", empty != null);
+        }
+        catch (Exception exception)
+        {
+            var inner = exception.InnerException ?? exception;
+            Check("the API never returns null", false, inner.GetType().Name + ": " + inner.Message);
+        }
     }
 
     /// <summary>

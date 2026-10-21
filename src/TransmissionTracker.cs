@@ -105,6 +105,7 @@ namespace RDF.VatSys.Plugin
     internal sealed class TransmissionTracker
     {
         private readonly object _sync = new object();
+        private readonly TransmissionHistory _history = new TransmissionHistory(RdfApi.HistoryCapacity);
         private volatile TransmissionSnapshot _current = TransmissionSnapshot.Empty;
         private volatile TransmissionSnapshot _previous = TransmissionSnapshot.Empty;
         private long _lastRefreshTicks;
@@ -139,6 +140,15 @@ namespace RDF.VatSys.Plugin
             get { return _previous; }
         }
 
+        /// <summary>
+        /// The rolling list of the last few transmissions, published to other plugins through
+        /// <see cref="RdfApi"/>.
+        /// </summary>
+        internal TransmissionHistory History
+        {
+            get { return _history; }
+        }
+
         internal void RefreshIfStale()
         {
             var now = DateTime.UtcNow.Ticks;
@@ -158,6 +168,10 @@ namespace RDF.VatSys.Plugin
                 _lastRefreshTicks = DateTime.UtcNow.Ticks;
                 var snapshot = Read();
                 _current = snapshot;
+
+                // Feed the rolling history with every fresh snapshot: it records the transmissions
+                // that just started, which is what other plugins read through RdfApi.
+                _history.Observe(snapshot);
 
                 if (!snapshot.IsEmpty)
                 {
