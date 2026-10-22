@@ -92,6 +92,14 @@ namespace RDF.VatSys.Plugin
             MinimizeBox = false;
             Resizeable = false;
 
+            // A middle click must not close the window. BaseForm ships with MiddleClickClose on,
+            // and it fires in two places: OnPreviewClientMouseUp for the client area and
+            // OnNonClientMouseDown for the title bar (BaseForm.cs:400-412, 700-706). The RX List is
+            // a passive display, so a stray middle click — the same button that pans the radar
+            // screen — must never take it away. Closing stays on the title bar X, and minimising on
+            // the minimise button.
+            MiddleClickClose = false;
+
             // The title bar carries a close button and a minimise button: BaseForm paints them and
             // minimises the window itself, no extra wiring needed.
             HasCloseButton = true;

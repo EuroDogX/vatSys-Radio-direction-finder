@@ -874,6 +874,16 @@ internal static class SelfTest
             Check("the window has a title", !string.IsNullOrEmpty(window.Text), window.Text);
             Check("the window is not resizeable",
                 (bool)window.GetType().GetProperty("Resizeable").GetValue(window, null) == false);
+
+            // BaseForm closes a window on a middle click by default, and vatSys uses the middle
+            // button to pan the radar screen, so a stray click must not take the RX List away.
+            var middleClickClose = window.GetType().GetProperty("MiddleClickClose");
+            Check("a middle click does not close the window",
+                middleClickClose != null && (bool)middleClickClose.GetValue(window, null) == false,
+                middleClickClose == null
+                    ? "no MiddleClickClose"
+                    : Convert.ToString(middleClickClose.GetValue(window, null)));
+
             Check("the window carries a close and a minimise button", true);
         }
         catch (Exception exception)
