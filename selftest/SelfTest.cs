@@ -884,6 +884,54 @@ internal static class SelfTest
                     ? "no MiddleClickClose"
                     : Convert.ToString(middleClickClose.GetValue(window, null)));
 
+            // The hover readout is a window of its own: a native ToolTip always paints its own
+            // background before the content, which flashed a white box while it followed the
+            // pointer. The RX List must not own one any more.
+            var popupType = FindType(assembly, "TooltipPopup");
+            Check("the hover readout is its own window, not the native tooltip", popupType != null);
+            Check("the window no longer owns a native tooltip",
+                GetInstanceField(window, "_tooltip") == null);
+
+            if (popupType != null)
+            {
+                System.Windows.Forms.Form popup = null;
+                try
+                {
+                    popup = Activator.CreateInstance(popupType, true) as System.Windows.Forms.Form;
+                    Check("the readout window is borderless and stays out of the task bar",
+                        popup != null &&
+                        popup.FormBorderStyle == System.Windows.Forms.FormBorderStyle.None &&
+                        popup.ShowInTaskbar == false,
+                        popup == null ? "not a form" : popup.FormBorderStyle.ToString());
+                }
+                catch (Exception exception)
+                {
+                    var inner = exception.InnerException ?? exception;
+                    Check("the readout window is borderless and stays out of the task bar", false,
+                        inner.GetType().Name + ": " + inner.Message);
+                }
+                finally
+                {
+                    if (popup != null)
+                    {
+                        popup.Dispose();
+                    }
+                }
+            }
+
+            // The readout opens on a left click, not on hover: it must expose Show(text, point)
+            // and must not still carry the pointer-tracking entry point.
+            var follow = FindType(assembly, "FollowTooltip");
+            Check("the readout is opened by a click, not by hover",
+                follow != null &&
+                follow.GetMethod("Show", AllMembers, null,
+                    new[] { typeof(string), typeof(Point) }, null) != null &&
+                follow.GetMethod("Track", AllMembers, null, Type.EmptyTypes, null) == null);
+
+            Check("the entries and the SELECTED line react to a left click",
+                HasOwnMouseDown(FindType(assembly, "RowView")) &&
+                HasOwnMouseDown(FindType(assembly, "LineLabel")));
+
             Check("the window carries a close and a minimise button", true);
         }
         catch (Exception exception)
@@ -906,6 +954,20 @@ internal static class SelfTest
                 }
             }
         }
+    }
+
+    /// <summary>True when the type overrides the window's left-click handler itself.</summary>
+    private static bool HasOwnMouseDown(Type type)
+    {
+        return type != null &&
+               type.GetMethod(
+                   "OnMouseDown",
+                   System.Reflection.BindingFlags.Instance |
+                   System.Reflection.BindingFlags.NonPublic |
+                   System.Reflection.BindingFlags.DeclaredOnly,
+                   null,
+                   new[] { typeof(System.Windows.Forms.MouseEventArgs) },
+                   null) != null;
     }
 
     private static object GetInstanceField(object instance, string name)

@@ -56,9 +56,9 @@ namespace RDF.VatSys.Plugin
         }
 
         /// <summary>Enables the hovering readout. Without this call nothing is shown.</summary>
-        internal void EnableTooltip(ToolTip tooltip)
+        internal void EnableTooltip()
         {
-            _follow = new FollowTooltip(tooltip, this);
+            _follow = new FollowTooltip(this);
         }
 
         /// <summary>
@@ -82,16 +82,26 @@ namespace RDF.VatSys.Plugin
             _hasHoverArea = true;
         }
 
-        protected override void OnMouseEnter(EventArgs eventArgs)
+        /// <summary>
+        /// The readout appears on a left click on the span that carries the value, not on hover, so
+        /// it only shows up when it is wanted. A click anywhere else on the line dismisses it.
+        /// </summary>
+        protected override void OnMouseDown(MouseEventArgs eventArgs)
         {
-            base.OnMouseEnter(eventArgs);
-            TrackTooltip();
-        }
+            base.OnMouseDown(eventArgs);
 
-        protected override void OnMouseMove(MouseEventArgs eventArgs)
-        {
-            base.OnMouseMove(eventArgs);
-            TrackTooltip();
+            if (eventArgs.Button != MouseButtons.Left || _follow == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(_hoverText) || !IsInHoverArea(eventArgs.Location))
+            {
+                _follow.Hide();
+                return;
+            }
+
+            _follow.Show(_hoverText, new Point(eventArgs.X, eventArgs.Y));
         }
 
         protected override void OnMouseLeave(EventArgs eventArgs)
@@ -103,27 +113,10 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        private void TrackTooltip()
+        /// <summary>Only the span that carries the value reacts; the rest of the line stays inert.</summary>
+        private bool IsInHoverArea(Point position)
         {
-            if (_follow == null)
-            {
-                return;
-            }
-
-            if (string.IsNullOrEmpty(_hoverText))
-            {
-                _follow.Hide();
-                return;
-            }
-
-            // Only the span that carries the value reacts; the rest of the line stays inert.
-            if (_hasHoverArea && !_hoverArea.Contains(PointToClient(Cursor.Position)))
-            {
-                _follow.Hide();
-                return;
-            }
-
-            _follow.Track(_hoverText);
+            return !_hasHoverArea || _hoverArea.Contains(position);
         }
 
         /// <summary>The line to draw.</summary>

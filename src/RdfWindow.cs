@@ -39,7 +39,6 @@ namespace RDF.VatSys.Plugin
 
         private readonly RdfPlugin _plugin;
         private readonly FrequencyBoard _board = new FrequencyBoard();
-        private readonly ToolTip _tooltip = new ToolTip();
         private readonly List<RowView> _rowViews = new List<RowView>();
 
         private Panel _rows;
@@ -54,17 +53,6 @@ namespace RDF.VatSys.Plugin
         internal RdfWindow(RdfPlugin plugin)
         {
             _plugin = plugin;
-
-            // The floating tooltip follows the profile too: Window Backgrounds behind Interactive Text,
-            // the same pair the window itself uses, rather than the system's yellow tooltip.
-            try
-            {
-                _tooltip.BackColor = Colours.GetColour(Colours.Identities.WindowBackground);
-                _tooltip.ForeColor = Colours.GetColour(Colours.Identities.InteractiveText);
-            }
-            catch
-            {
-            }
 
             // The native vatSys window chrome: BaseForm already applies the vatSys window
             // background, border, title and button colours plus the vatSys window font, so no
@@ -168,6 +156,9 @@ namespace RDF.VatSys.Plugin
             // holds at most eight frequencies (Audio.cs caps it), so it always fits.
             _rows = new Panel();
             _rows.AutoScroll = false;
+
+            // A click on the empty part of the panel dismisses an open readout.
+            _rows.MouseDown += delegate { TooltipPopup.HideText(); };
             _rows.Dock = DockStyle.Fill;
             _rows.BackColor = Colours.GetColour(Colours.Identities.WindowBackground);
             _rows.Padding = new Padding(PanelPadding, PanelPadding, PanelPadding, PanelPadding);
@@ -187,6 +178,9 @@ namespace RDF.VatSys.Plugin
             // The header line: "SELECTED: <aircraft>" on the left, the small T button on the right.
             var header = new Panel();
             header.Dock = DockStyle.Top;
+
+            // A click on the header dismisses an open readout.
+            header.MouseDown += delegate { TooltipPopup.HideText(); };
             header.Height = 17;
             header.BackColor = Colours.GetColour(Colours.Identities.WindowBackground);
 
@@ -199,7 +193,7 @@ namespace RDF.VatSys.Plugin
             _choosed.ForeColor = Colours.GetColour(Colours.Identities.NonInteractiveText);
             // Hovering the line shows the selected callsign, exactly like an entry shows its
             // frequency.
-            _choosed.EnableTooltip(_tooltip);
+            _choosed.EnableTooltip();
 
             _aboveToggle = new Label();
             _aboveToggle.Text = AboveText;
@@ -374,7 +368,7 @@ namespace RDF.VatSys.Plugin
                 }
                 else
                 {
-                    view = new RowView(_tooltip);
+                    view = new RowView();
                     _rowViews.Add(view);
                     _rows.Controls.Add(view);
                 }
@@ -620,11 +614,6 @@ namespace RDF.VatSys.Plugin
                 {
                     _aboveTimer.Stop();
                     _aboveTimer.Dispose();
-                }
-
-                if (_tooltip != null)
-                {
-                    _tooltip.Dispose();
                 }
             }
             catch

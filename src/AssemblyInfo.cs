@@ -6,5 +6,5 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("Radio direction finder")]
 [assembly: ComVisible(false)]
 [assembly: Guid("8f2c7c31-6d0e-4b1f-9c2a-4a4f5f0f9c11")]
-[assembly: AssemblyVersion("1.4.6.0")]
-[assembly: AssemblyFileVersion("1.4.6.0")]
+[assembly: AssemblyVersion("1.4.7.0")]
+[assembly: AssemblyFileVersion("1.4.7.0")]

@@ -79,9 +79,9 @@ namespace RDF.VatSys.Plugin
         /// <summary>Width of the reserved space for one callsign.</summary>
         private static int _callsignWidth = -1;
 
-        internal RowView(ToolTip tooltip)
+        internal RowView()
         {
-            _tooltip = new FollowTooltip(tooltip, this);
+            _tooltip = new FollowTooltip(this);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
@@ -191,22 +191,27 @@ namespace RDF.VatSys.Plugin
             }
         }
 
-        protected override void OnMouseEnter(EventArgs eventArgs)
-        {
-            base.OnMouseEnter(eventArgs);
-
-            UpdateTooltip(PointToClient(Cursor.Position));
-            Invalidate();
-        }
-
         /// <summary>
-        /// The tooltip follows the pointer: it is re-anchored whenever the mouse moves far enough
-        /// to matter, so it stays next to the cursor instead of sitting under the entry.
+        /// The frequency readout is shown on a left click on the ATC name — the part to the left of
+        /// the colon — instead of on hover, so it only appears when it is actually wanted. Clicking
+        /// anywhere else on the entry dismisses it again.
         /// </summary>
-        protected override void OnMouseMove(MouseEventArgs eventArgs)
+        protected override void OnMouseDown(MouseEventArgs eventArgs)
         {
-            base.OnMouseMove(eventArgs);
-            UpdateTooltip(new Point(eventArgs.X, eventArgs.Y));
+            base.OnMouseDown(eventArgs);
+
+            if (eventArgs.Button != MouseButtons.Left)
+            {
+                return;
+            }
+
+            if (_row == null || !IsOverLabel(eventArgs.Location))
+            {
+                _tooltip.Hide();
+                return;
+            }
+
+            _tooltip.Show(_row.Tooltip, new Point(eventArgs.X, eventArgs.Y));
         }
 
         protected override void OnMouseLeave(EventArgs eventArgs)
@@ -215,22 +220,6 @@ namespace RDF.VatSys.Plugin
 
             _tooltip.Hide();
             Invalidate();
-        }
-
-        /// <summary>
-        /// Shows the frequency readout only while the pointer is over the ATC name — the part to the
-        /// left of the colon. The readout belongs to that name; over the callsigns it would only get
-        /// in the way, so there it is hidden.
-        /// </summary>
-        private void UpdateTooltip(Point position)
-        {
-            if (_row == null || !IsOverLabel(position))
-            {
-                _tooltip.Hide();
-                return;
-            }
-
-            _tooltip.Track(_row.Tooltip);
         }
 
         /// <summary>True when the pointer is inside the name, i.e. left of the colon.</summary>
