@@ -105,23 +105,13 @@ namespace RDF.VatSys.Plugin
     internal sealed class TransmissionTracker
     {
         private readonly object _sync = new object();
-        private readonly TransmissionHistory _history = new TransmissionHistory(RdfApi.HistoryCapacity);
         private volatile TransmissionSnapshot _current = TransmissionSnapshot.Empty;
-        private volatile TransmissionSnapshot _previous = TransmissionSnapshot.Empty;
         private long _lastRefreshTicks;
-        private long _lastNonEmptyTicks;
         private int _intervalMilliseconds = 100;
-        private int _historyHoldMilliseconds = 1500;
 
         internal void Configure(int intervalMilliseconds)
         {
-            Configure(intervalMilliseconds, _historyHoldMilliseconds);
-        }
-
-        internal void Configure(int intervalMilliseconds, int historyHoldMilliseconds)
-        {
             _intervalMilliseconds = Math.Max(20, intervalMilliseconds);
-            _historyHoldMilliseconds = Math.Max(0, historyHoldMilliseconds);
         }
 
         /// <summary>Current transmissions; refreshed at most once per configured interval.</summary>
@@ -132,21 +122,6 @@ namespace RDF.VatSys.Plugin
                 RefreshIfStale();
                 return _current;
             }
-        }
-
-        /// <summary>`n        /// The most recent non empty snapshot. It keeps the "!" label item visible for a moment`n        /// after a transmission ends, so the label does not flicker with every PTT press.`n        /// </summary>
-        internal TransmissionSnapshot Previous
-        {
-            get { return _previous; }
-        }
-
-        /// <summary>
-        /// The rolling list of the last few transmissions, published to other plugins through
-        /// <see cref="RdfApi"/>.
-        /// </summary>
-        internal TransmissionHistory History
-        {
-            get { return _history; }
         }
 
         internal void RefreshIfStale()
@@ -168,27 +143,8 @@ namespace RDF.VatSys.Plugin
                 _lastRefreshTicks = DateTime.UtcNow.Ticks;
                 var snapshot = Read();
                 _current = snapshot;
-
-                // Feed the rolling history with every fresh snapshot: it records the transmissions
-                // that just started, which is what other plugins read through RdfApi.
-                _history.Observe(snapshot);
-
-                if (!snapshot.IsEmpty)
-                {
-                    _previous = snapshot;
-                    _lastNonEmptyTicks = _lastRefreshTicks;
-                }
-                else
-                {
-                    var heldMilliseconds = (_lastRefreshTicks - _lastNonEmptyTicks) / TimeSpan.TicksPerMillisecond;
-                    if (_lastNonEmptyTicks == 0 || heldMilliseconds > _historyHoldMilliseconds)
-                    {
-                        _previous = TransmissionSnapshot.Empty;
-                    }
-                }
             }
         }
-
 
         private TransmissionSnapshot Read()
         {

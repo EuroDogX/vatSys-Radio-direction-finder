@@ -7,7 +7,7 @@
 // drawing rules, the removed configuration, a position cache that must never come back) and
 // then runs the callsign matching logic on synthetic in-memory snapshots.
 //
-// Usage: SelfTest.exe <path to "Radio direction finder.dll">
+// Usage: SelfTest.exe <path to "RadioDirectionFinder.dll">
 
 using System;
 using System.Collections;
@@ -19,8 +19,8 @@ using System.Reflection;
 
 internal static class SelfTest
 {
-    private const string PluginFileName = "Radio direction finder.dll";
-    private const string ExpectedAssemblyName = "Radio direction finder";
+    private const string PluginFileName = "RadioDirectionFinder.dll";
+    private const string ExpectedAssemblyName = "RadioDirectionFinder";
     private const string Namespace = "RDF.VatSys.Plugin";
 
     private static int _passed;
@@ -175,9 +175,6 @@ internal static class SelfTest
 
             Section("Tracker state (behaviour)");
             CheckTracker(assembly);
-
-            Section("Transmission history (API)");
-            CheckTransmissionHistory(assembly);
 
             Section("Frequency board (behaviour)");
             CheckFrequencyBoard(assembly);
@@ -386,7 +383,7 @@ internal static class SelfTest
         var removed = new[]
         {
             "RdfSettings", "SettingsStore", "SettingsWindow", "Geodesy",
-            "ColourUtil", "RdfStyle"
+            "ColourUtil", "RdfStyle", "RdfApi", "TransmissionHistory", "TransmissionRecord"
         };
 
         foreach (var typeName in removed)
@@ -496,8 +493,16 @@ internal static class SelfTest
 
         Check("RdfPlugin implements vatsys.Plugin.IPlugin",
             interfaces.Contains("vatsys.Plugin.IPlugin"), string.Join(", ", interfaces.ToArray()));
-        Check("RdfPlugin implements vatsys.Plugin.ILabelPlugin",
-            interfaces.Contains("vatsys.Plugin.ILabelPlugin"));
+        Check("RdfPlugin no longer implements vatsys.Plugin.ILabelPlugin",
+            !interfaces.Contains("vatsys.Plugin.ILabelPlugin"));
+        Check("RdfPlugin has no GetCustomLabelItem method",
+            plugin.GetMethod("GetCustomLabelItem", AllMembers) == null);
+
+        var nameField = plugin.GetField("PluginName", AllMembers);
+        Check("the plugin name shown in vatSys About is \"Radio Direction Finder\"",
+            nameField != null &&
+            string.Equals(Convert.ToString(nameField.GetValue(null)), "Radio Direction Finder", StringComparison.Ordinal),
+            nameField == null ? "no PluginName" : Convert.ToString(nameField.GetValue(null)));
 
         Check("RdfPlugin has a public parameterless constructor",
             plugin.GetConstructor(Type.EmptyTypes) != null);
@@ -512,9 +517,9 @@ internal static class SelfTest
         }
         Check("RdfPlugin is exported for MEF discovery", export);
 
-        Check("RdfPlugin returns null for the track colour hooks",
-            plugin.GetMethod("SelectASDTrackColour", AllMembers) != null &&
-            plugin.GetMethod("SelectGroundTrackColour", AllMembers) != null);
+        Check("RdfPlugin has no track colour hooks",
+            plugin.GetMethod("SelectASDTrackColour", AllMembers) == null &&
+            plugin.GetMethod("SelectGroundTrackColour", AllMembers) == null);
     }
 
     private static void CheckCallsignMatching(Assembly assembly)
@@ -643,10 +648,7 @@ internal static class SelfTest
         // snapshot sentinel instead.
         Check("a fresh tracker starts from the empty snapshot",
             ReferenceEquals(GetInstanceField(tracker, "_current"), GetEmptySnapshot(assembly)));
-        Check("a fresh tracker has no history record yet",
-            ReferenceEquals(GetInstanceField(tracker, "_previous"), GetEmptySnapshot(assembly)));
-
-        var configure = trackerType.GetMethod("Configure", AllMembers, null, new[] { typeof(int), typeof(int) }, null);
+        var configure = trackerType.GetMethod("Configure", AllMembers, null, new[] { typeof(int) }, null);
         if (configure == null)
         {
             Check("TransmissionTracker.Configure exists", false);
@@ -656,8 +658,7 @@ internal static class SelfTest
             var second = Activator.CreateInstance(trackerType, true);
             try
             {
-                configure.Invoke(second, new object[] { 100, 1500 });
-                configure.Invoke(second, new object[] { 0, -5 });   // must clamp, not throw
+                configure.Invoke(second, new object[] { 0 });   // must clamp, not throw
                 Check("Configure accepts and clamps its arguments",
                     Convert.ToInt32(GetInstanceField(second, "_intervalMilliseconds"), CultureInfo.InvariantCulture) == 20,
                     Convert.ToString(GetInstanceField(second, "_intervalMilliseconds"), CultureInfo.InvariantCulture));
@@ -671,161 +672,11 @@ internal static class SelfTest
 
         var current = trackerType.GetProperty("Current", AllMembers);
         var previous = trackerType.GetProperty("Previous", AllMembers);
-        Check("the tracker exposes Current and Previous", current != null && previous != null);
+        Check("the tracker exposes Current", current != null);
+        Check("the tracker no longer keeps a Previous snapshot for the ! label",
+            previous == null);
         Check("the callsign index is built case insensitively",
             IsCaseInsensitiveIndex(assembly));
-    }
-
-    /// <summary>
-    /// The rolling "last 10 transmissions" list and the public <c>RdfApi</c> that exposes it to
-    /// other plugins. The history logic is pure, so it is driven with synthetic snapshots here —
-    /// no vatSys and no AFV needed.
-    /// </summary>
-    private static void CheckTransmissionHistory(Assembly assembly)
-    {
-        var apiType = FindType(assembly, "RdfApi");
-        var historyType = FindType(assembly, "TransmissionHistory");
-        var recordType = FindType(assembly, "TransmissionRecord");
-        if (apiType == null || historyType == null || recordType == null)
-        {
-            Check("RdfApi, TransmissionHistory and TransmissionRecord exist", false);
-            return;
-        }
-
-        Check("RdfApi, TransmissionHistory and TransmissionRecord exist", true);
-        Check("RdfApi is public", apiType.IsPublic);
-        Check("TransmissionRecord is public", recordType.IsPublic);
-        Check("TransmissionHistory stays internal", !historyType.IsPublic);
-
-        var getRecent = apiType.GetMethod("GetRecentTransmissions", AllMembers, null, Type.EmptyTypes, null);
-        var getRecentCount = apiType.GetMethod("GetRecentTransmissions", AllMembers, null, new[] { typeof(int) }, null);
-        var getCallsigns = apiType.GetMethod("GetRecentCallsigns", AllMembers, null, Type.EmptyTypes, null);
-        var clear = apiType.GetMethod("ClearRecentTransmissions", AllMembers, null, Type.EmptyTypes, null);
-        Check("RdfApi exposes GetRecentTransmissions(), GetRecentTransmissions(int), GetRecentCallsigns() and ClearRecentTransmissions()",
-            getRecent != null && getRecentCount != null && getCallsigns != null && clear != null);
-
-        var capacityField = apiType.GetField("HistoryCapacity", AllMembers);
-        var versionField = apiType.GetField("ApiVersion", AllMembers);
-        Check("the API remembers the last 10 transmissions",
-            capacityField != null && Convert.ToInt32(capacityField.GetValue(null), CultureInfo.InvariantCulture) == 10,
-            capacityField == null ? "no HistoryCapacity" : Convert.ToString(capacityField.GetValue(null), CultureInfo.InvariantCulture));
-        Check("the API is versioned", versionField != null);
-
-        var historyCtor = historyType.GetConstructor(AllMembers, null, new[] { typeof(int) }, null);
-        var observe = historyType.GetMethod("Observe", AllMembers, null, new[] { FindType(assembly, "TransmissionSnapshot") }, null);
-        var recentProperty = historyType.GetProperty("Recent", AllMembers);
-        if (historyCtor == null || observe == null || recentProperty == null)
-        {
-            Check("the history can be driven with snapshots", false);
-            return;
-        }
-
-        var history = historyCtor.Invoke(new object[] { 10 });
-        Func<object[]> recent = () => (object[])recentProperty.GetValue(history, null);
-        Action<Station[]> feed = stations => observe.Invoke(history, new[] { CreateSnapshot(assembly, stations) });
-        var callsignOf = new Func<object, string>(record => Convert.ToString(recordType.GetProperty("Callsign").GetValue(record, null)));
-
-        // One transmission is one record.
-        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
-        Check("a transmission is recorded", recent().Length == 1, recent().Length.ToString());
-        Check("the record carries the callsign and the frequency",
-            recent().Length == 1 && callsignOf(recent()[0]) == "CCA174" &&
-            Convert.ToUInt32(recordType.GetProperty("Frequency").GetValue(recent()[0], null), CultureInfo.InvariantCulture) == 121650000u);
-        Check("the record formats the frequency",
-            recent().Length == 1 &&
-            Convert.ToString(recordType.GetProperty("FrequencyText").GetValue(recent()[0], null)) == "121.650");
-        Check("the record reads well",
-            recent().Length == 1 && Convert.ToString(recent()[0]) == "CCA174 on EGLL_N_TWR",
-            recent().Length == 1 ? Convert.ToString(recent()[0]) : "no record");
-
-        // AFV reports callsigns verbatim, so the API must strip surrounding whitespace itself:
-        // a consumer reading GetRecentCallsigns() has to get a clean value it can compare.
-        var padded = historyCtor.Invoke(new object[] { 10 });
-        observe.Invoke(padded, new[]
-        {
-            CreateSnapshot(assembly, new[] { new Station("  CCA174  ", "  EGLL_N_TWR  ", 121650000u, true) })
-        });
-        var paddedRecent = (object[])recentProperty.GetValue(padded, null);
-        Check("a callsign is stored without surrounding whitespace",
-            paddedRecent.Length == 1 && callsignOf(paddedRecent[0]) == "CCA174",
-            paddedRecent.Length == 1 ? "[" + callsignOf(paddedRecent[0]) + "]" : paddedRecent.Length.ToString());
-        Check("a frequency name is stored without surrounding whitespace",
-            paddedRecent.Length == 1 &&
-            Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(paddedRecent[0], null)) == "EGLL_N_TWR",
-            paddedRecent.Length == 1
-                ? "[" + Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(paddedRecent[0], null)) + "]"
-                : paddedRecent.Length.ToString());
-
-        // The same station still talking is the same transmission, not a new one.
-        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
-        Check("a continuing transmission is not recorded twice", recent().Length == 1, recent().Length.ToString());
-
-        // Newest first: a second station takes the front.
-        feed(new[]
-        {
-            new Station("CCA174", "EGLL_N_TWR", 121650000u, true),
-            new Station("BAW12", "EGLL_3_GND", 121900000u, true)
-        });
-        Check("the newest transmission comes first",
-            recent().Length == 2 && callsignOf(recent()[0]) == "BAW12" && callsignOf(recent()[1]) == "CCA174",
-            recent().Length == 2 ? callsignOf(recent()[0]) + ", " + callsignOf(recent()[1]) : recent().Length.ToString());
-
-        // ZBAA_TWR, the case that was asked for: CCA1, then CCA2, then CCA1 again has to read
-        // "CCA1, CCA2" — a station is listed once and moves to the front when it talks again.
-        var zbaa = historyCtor.Invoke(new object[] { 10 });
-        Func<object[]> zbaaRecent = () => (object[])recentProperty.GetValue(zbaa, null);
-        Action<Station[]> feedZbaa = stations => observe.Invoke(zbaa, new[] { CreateSnapshot(assembly, stations) });
-        feedZbaa(new[] { new Station("CCA1", "ZBAA_TWR", 118900000u, true) });
-        feedZbaa(new Station[0]);
-        feedZbaa(new[] { new Station("CCA2", "ZBAA_TWR", 118900000u, true) });
-        feedZbaa(new Station[0]);
-        feedZbaa(new[] { new Station("CCA1", "ZBAA_TWR", 118900000u, true) });
-        Check("a station that talks again is not listed twice",
-            zbaaRecent().Length == 2, zbaaRecent().Length.ToString());
-        Check("a station that talks again moves to the front",
-            zbaaRecent().Length == 2 && callsignOf(zbaaRecent()[0]) == "CCA1" && callsignOf(zbaaRecent()[1]) == "CCA2",
-            zbaaRecent().Length == 2 ? callsignOf(zbaaRecent()[0]) + ", " + callsignOf(zbaaRecent()[1]) : zbaaRecent().Length.ToString());
-
-        // Silence, then the same station again: same single entry, moved to the front.
-        feed(new Station[0]);
-        feed(new[] { new Station("CCA174", "EGLL_N_TWR", 121650000u, true) });
-        Check("talking again after a pause does not add an entry", recent().Length == 2, recent().Length.ToString());
-        Check("talking again after a pause moves the station to the front",
-            recent().Length == 2 && callsignOf(recent()[0]) == "CCA174" && callsignOf(recent()[1]) == "BAW12",
-            recent().Length == 2 ? callsignOf(recent()[0]) + ", " + callsignOf(recent()[1]) : recent().Length.ToString());
-
-        // Same aircraft on another frequency: still one entry, now carrying the new frequency.
-        var beforeMove = recent().Length;
-        feed(new[] { new Station("BAW12", "EGLL_N_TWR", 121650000u, true) });
-        Check("the same callsign on another frequency is not added twice",
-            recent().Length == beforeMove, recent().Length.ToString());
-        Check("the entry takes the frequency of the latest transmission",
-            recent().Length == beforeMove && callsignOf(recent()[0]) == "BAW12" &&
-            Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(recent()[0], null)) == "EGLL_N_TWR",
-            recent().Length >= 1 ? Convert.ToString(recordType.GetProperty("FrequencyName").GetValue(recent()[0], null)) : "none");
-
-        // Capacity: only the last ten are kept, oldest dropped.
-        var twelve = historyCtor.Invoke(new object[] { 10 });
-        Func<object[]> twelveRecent = () => (object[])recentProperty.GetValue(twelve, null);
-        for (var i = 0; i < 12; i++)
-        {
-            observe.Invoke(twelve, new[] { CreateSnapshot(assembly, new[] { new Station("T" + i, "F", 100000000u + (uint)i, true) }) });
-        }
-        Check("the history is capped at 10", twelveRecent().Length == 10, twelveRecent().Length.ToString());
-        Check("the oldest transmissions are the ones dropped",
-            twelveRecent().Length == 10 && callsignOf(twelveRecent()[0]) == "T11" && callsignOf(twelveRecent()[9]) == "T2");
-
-        // The public API must answer even when the plugin has never seen a transmission.
-        try
-        {
-            var empty = getRecent.Invoke(null, null) as Array;
-            Check("the API never returns null", empty != null);
-        }
-        catch (Exception exception)
-        {
-            var inner = exception.InnerException ?? exception;
-            Check("the API never returns null", false, inner.GetType().Name + ": " + inner.Message);
-        }
     }
 
     /// <summary>
@@ -1349,66 +1200,6 @@ internal static class SelfTest
         return null;
     }
 
-    /// <summary>Builds a TransmissionSnapshot from a list of stations, like the tracker does.</summary>
-    private static object CreateSnapshot(Assembly assembly, Station[] stations)
-    {
-        var snapshotType = FindType(assembly, "TransmissionSnapshot");
-        var stationType = FindType(assembly, "TransmittingStation");
-        var stationCtor = stationType.GetConstructor(
-            AllMembers, null,
-            new[] { typeof(string), typeof(string), typeof(uint), typeof(bool) },
-            null);
-        var snapshotCtor = snapshotType.GetConstructor(
-            AllMembers, null,
-            new[]
-            {
-                typeof(List<>).MakeGenericType(stationType),
-                typeof(Dictionary<,>).MakeGenericType(typeof(string), stationType),
-                typeof(Dictionary<,>).MakeGenericType(typeof(string), typeof(List<>).MakeGenericType(stationType))
-            },
-            null);
-
-        var built = new List<object>();
-        var byCallsign = new List<KeyValuePair<string, object>>();
-        var byStripped = new List<KeyValuePair<string, object[]>>();
-
-        foreach (var station in stations)
-        {
-            var instance = stationCtor.Invoke(
-                new object[] { station.Callsign, station.FrequencyName, station.Hertz, station.Transmit });
-            built.Add(instance);
-            byCallsign.Add(new KeyValuePair<string, object>(station.Callsign, instance));
-
-            if (station.Callsign.Length > 1)
-            {
-                var stripped = station.Callsign.Substring(0, station.Callsign.Length - 1);
-                var found = false;
-                for (var i = 0; i < byStripped.Count; i++)
-                {
-                    if (byStripped[i].Key == stripped)
-                    {
-                        var list = new List<object>(byStripped[i].Value);
-                        list.Add(instance);
-                        byStripped[i] = new KeyValuePair<string, object[]>(stripped, list.ToArray());
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found)
-                {
-                    byStripped.Add(new KeyValuePair<string, object[]>(stripped, new[] { instance }));
-                }
-            }
-        }
-
-        return snapshotCtor.Invoke(new object[]
-        {
-            MakeTypedList(stationType, built.ToArray()),
-            MakeTypedDictionary(stationType, byCallsign.ToArray()),
-            MakeTypedDictionaryOfLists(stationType, byStripped.ToArray())
-        });
-    }
-
     private static object GetEmptySnapshot(Assembly assembly)
     {
         var snapshotType = FindType(assembly, "TransmissionSnapshot");
@@ -1492,23 +1283,6 @@ internal static class SelfTest
 
     private const BindingFlags AllMethods =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-
-    /// <summary>A synthetic transmitting station used to build test snapshots.</summary>
-    private struct Station
-    {
-        internal Station(string callsign, string frequencyName, uint hertz, bool transmit)
-        {
-            Callsign = callsign;
-            FrequencyName = frequencyName;
-            Hertz = hertz;
-            Transmit = transmit;
-        }
-
-        internal string Callsign;
-        internal string FrequencyName;
-        internal uint Hertz;
-        internal bool Transmit;
-    }
 
     private static void Section(string title)
     {

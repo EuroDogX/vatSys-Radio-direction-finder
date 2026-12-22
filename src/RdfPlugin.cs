@@ -1,6 +1,4 @@
-﻿using System;
 using System.ComponentModel.Composition;
-using System.Windows.Forms;
 using vatsys;
 using vatsys.Plugin;
 
@@ -17,10 +15,9 @@ namespace RDF.VatSys.Plugin
     /// and no log. The only user facing control is the RDF drawing switch in the Tools menu.
     /// </summary>
     [Export(typeof(IPlugin))]
-    public sealed class RdfPlugin : ILabelPlugin
+    public sealed class RdfPlugin : IPlugin
     {
-        internal const string PluginName = "Radio Direction Finder for vatSys";
-        internal const string LabelItemType = "RDF";
+        internal const string PluginName = "Radio Direction Finder";
 
         private const int RefreshIntervalMilliseconds = 100;
 
@@ -98,65 +95,6 @@ namespace RDF.VatSys.Plugin
         public void OnRadarTrackUpdate(RDP.RadarTrack updated)
         {
             // The RDF data comes from the AFV/VSCS frequency state, so nothing to do here.
-        }
-
-        /// <summary>
-        /// Optional label item: shows a white "!" on aircraft that were transmitting recently.
-        /// It only appears when the active label definition contains an item of type RDF.
-        /// </summary>
-        public CustomLabelItem GetCustomLabelItem(string itemType, Track track, FDP2.FDR flightDataRecord, RDP.RadarTrack radarTrack)
-        {
-            try
-            {
-                if (!string.Equals(itemType, LabelItemType, StringComparison.OrdinalIgnoreCase))
-                {
-                    return null;
-                }
-
-                var tracker = Tracker;
-                if (tracker == null)
-                {
-                    return null;
-                }
-
-                var callsign = flightDataRecord != null ? flightDataRecord.Callsign : null;
-                if (string.IsNullOrEmpty(callsign) && radarTrack != null && radarTrack.ActualAircraft != null)
-                {
-                    callsign = radarTrack.ActualAircraft.Callsign;
-                }
-                if (string.IsNullOrEmpty(callsign))
-                {
-                    return null;
-                }
-
-                if (tracker.Previous.Find(callsign.Trim()) == null)
-                {
-                    return null;
-                }
-
-                return new CustomLabelItem
-                {
-                    Type = LabelItemType,
-                    Text = "!",
-                    ForeColourIdentity = Colours.Identities.Custom,
-                    CustomForeColour = new CustomColour(255, 255, 255)
-                };
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public CustomColour SelectASDTrackColour(Track track)
-        {
-            // Keep the vatSys colours.
-            return null;
-        }
-
-        public CustomColour SelectGroundTrackColour(Track track)
-        {
-            return null;
         }
 
         internal void SetEnabled(bool enabled)

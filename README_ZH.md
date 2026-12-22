@@ -15,8 +15,8 @@ RDF 是给管制员守语音频率用的 vatSys 插件。它读取内置 AFV 客
 - **白色圆圈**：单人发话时画在其位置上，半径 20 像素、线宽 1 像素，每帧按当前位置重算；多机组同时发话时全部变**红**。
 - **`RX List` 窗口**：VSCS 里打开了 RX 或 TX 的频率各占一行，保留最近听到的呼号，正在发话的呼号显示为黄色。
 - **悬停读数**：鼠标停在 ATC 名称上显示该频率数值，停在选中的呼号上显示飞行员 VATSIM RealName。
-- **可选的 `!` 标签项**：最近发过话的机组显示白色 `!`，只在当前标牌定义包含 `RDF` 类型条目时出现。
 - **两个菜单项**：`Tools ▸ RDF` 控制绘制，`Windows ▸ RX List` 打开窗口。
+- **在 vatSys 的 About 窗口中显示为 `Radio Direction Finder`**。
 - **无需配置**：没有设置文件、没有设置窗口、没有日志。
 
 ## 环境要求
@@ -30,11 +30,11 @@ RDF 是给管制员守语音频率用的 vatSys 插件。它读取内置 AFV 客
 
 ## 安装
 
-把 `dist\` 整个目录复制到某个 profile 的插件目录下，`Radio direction finder.dll` 与 `0Harmony.dll` 必须在同一目录：
+把 `dist\` 整个目录复制到某个 profile 的插件目录下，`RadioDirectionFinder.dll` 与 `0Harmony.dll` 必须在同一目录：
 
 ```text
 %USERPROFILE%\Documents\vatSys Files\Profiles\<profile>\Plugins\Radio direction finder\
-├── Radio direction finder.dll
+├── RadioDirectionFinder.dll
 ├── Radio direction finder.pdb   （可选）
 └── 0Harmony.dll
 ```
@@ -102,48 +102,6 @@ Windows ▸ RX List    打开频率窗口
 
 两个菜单项都**不带悬浮提示**。
 
-### 可选的 `!` 标签项
-
-插件同时实现了 `ILabelPlugin`，提供一个类型名为 `RDF` 的自定义标签项：**最近发过话的机组**显示一个白色 `!`。vatSys 不会自动显示它——只有当前生效的标牌定义里包含一个 `RDF` 类型的条目时才会出现。不需要的话忽略即可。
-
-`!` 在最后一次发话后保留 1500 ms，不会每按一次 PTT 就闪一下。
-
-### 插件 API（供其它插件调用）
-
-最近 10 个发过话的机组——以及各自最后一次是在哪个频率发的——通过一组只读静态成员公开，其它 vatSys 插件
-不需要编译期引用就能读取。程序集名 `Radio direction finder`，类型 `RDF.VatSys.Plugin.RdfApi`
-（API 版本 1）。
-
-| 成员 | 返回 |
-|---|---|
-| `GetRecentTransmissions()` | `TransmissionRecord[]`，每机组一条，最近的在前，最多 10 条 |
-| `GetRecentTransmissions(int count)` | 最新的 `count` 条 |
-| `GetRecentCallsigns()` | 这些记录的呼号，最近的在前 |
-| `ClearRecentTransmissions()` | 清空历史 |
-| `HistoryCapacity`（const） | `10` |
-| `ApiVersion`（const） | `1` |
-
-`TransmissionRecord` 提供 `Callsign`、`FrequencyName`、`Frequency`（Hz）、`FrequencyText`
-（`"121.650"`）、`StartedUtc`，以及可读的 `ToString()`（`"CCA174 on EGLL_N_TWR"`）。
-
-其它插件用反射读取（插件之间只能这样取）：
-
-```csharp
-var assembly = Array.Find(AppDomain.CurrentDomain.GetAssemblies(),
-    a => a.GetName().Name == "Radio direction finder");
-var api = assembly == null ? null : assembly.GetType("RDF.VatSys.Plugin.RdfApi");
-var get = api == null ? null : api.GetMethod("GetRecentTransmissions", Type.EmptyTypes);
-var records = get == null ? null : (Array)get.Invoke(null, null);
-```
-
-记录规则：
-
-* 列表里是**机组**而不是每次发话：一个呼号只出现一次。以 `ZBAA_TWR` 为例，CCA1 先发话、CCA2 后发话、
-  CCA1 又发话，结果就是 `CCA1, CCA2` —— 再次发话是把该机组**提到最前**，而不是多记一条；
-* 每次发话都会刷新这条记录：带上该机组**最近一次**发话的频率；同一机组的一次长时间发话仍然只占一条；
-* 已经有 9 个机组比它更晚发话时，该机组会被挤出列表；
-* 列表最新在前、上限 10 条，满了就丢掉最旧的一条；
-* 所有成员线程安全，在没有听到任何发话时、以及 VATSIM 断开时，都返回空数组（不会返回 null）。
 ## 工作原理
 
 ### 数据来源
@@ -258,15 +216,15 @@ vatSys 对 `IsHF && !UseHfSquelch` 有三个特殊行为：
 
 | 文件 | 职责 |
 |---|---|
-| `RdfPlugin.cs` | MEF 入口，`IPlugin` / `ILabelPlugin` 实现，总开关与窗口打开 |
+| `RdfPlugin.cs` | MEF 入口，`IPlugin` 实现，总开关与窗口打开 |
 | `RdfRenderer.cs` | Harmony 后置补丁与 Direct2D 圆圈绘制 |
-| TransmissionTracker.cs | 每 100 ms 轮询 VSCS，产出不可变快照并喂给发话历史 |
-| `TransmissionHistory.cs` | 最近 10 个发过话的机组（按呼号去重），以及供其它插件读取的公开 `RdfApi` |
+| `TransmissionTracker.cs` | 每 100 ms 轮询 VSCS，产出不可变快照 |
 | `FrequencyBoard.cs` | RX List 的数据模型：显示哪些频率、锁存呼号、谁在高亮 |
 | `RdfWindow.cs` | `BaseForm` 窗口：表头、布局换行、高度自适应、两个定时器 |
 | `RowView.cs` | 单个频率行的自绘控件（文本用 `TextRenderer`，无额外内边距） |
 | `LineLabel.cs` | 与 `RowView` 同一绘制基准的单行文本控件（`SELECTED:` 与空状态提示） |
 | `FollowTooltip.cs` | 跟随鼠标的浮动提示（频率行与 `SELECTED:` 共用） |
+| `TooltipPopup.cs` | 承载浮动提示的无边框弹出窗口 |
 | `VscsBridge.cs` | 反射读取 VSCS 频率列表，逐成员容错 |
 | `VatSysBridge.cs` | 反射访问雷达屏控件、航迹列表与菜单栏 |
 | `MainWindow.cs` | 找 vatSys 主窗口、按 vatSys 方式显示窗口、z 序抬升 |
@@ -282,7 +240,7 @@ vatSys 对 `IsHF && !UseHfSquelch` 有三个特殊行为：
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
 ```
 
-产物为 `dist\Radio direction finder.dll`。`build.ps1` 参数：
+产物为 `dist\RadioDirectionFinder.dll`。`build.ps1` 参数：
 
 | 参数 | 说明 |
 |---|---|
@@ -296,10 +254,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -VatSysExe "<vat
 ### 自测
 
 ```powershell
-# 自测：97 项（构建 + 校验 + 行为测试）
+# 自测：102 项（构建 + 校验 + 行为测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
 
-# 加上真实构造一次窗口：102 项
+# 加上真实构造一次窗口：113 项
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -SkipBuild -Form -VatSysExe "<vatSys>\bin\vatSys.exe"
 ```
 

@@ -1,4 +1,4 @@
-﻿# Builds the vatSys Radio Direction Finder plugin.
+# Builds the vatSys Radio Direction Finder plugin.
 #
 # The build is deliberately offline and self contained:
 #   * the C# compiler is the Roslyn csc.exe that ships with Visual Studio, and the
@@ -191,7 +191,8 @@ $arguments.Add('/warn:4')
 $arguments.Add('/nowarn:1591')
 $arguments.Add('/optimize+' )
 $arguments.Add('/debug:pdbonly')
-$arguments.Add('/out:' + (Join-Path $outputDir 'Radio direction finder.dll'))
+$arguments.Add('/pdb:' + (Join-Path $outputDir 'Radio direction finder.pdb'))
+$arguments.Add('/out:' + (Join-Path $outputDir 'RadioDirectionFinder.dll'))
 # No /doc: the plug-in ships without generated API documentation.
 # Keep build machine paths out of the debug information that ships with the plugin.
 # /pathmap and /langversion are Roslyn only, so both are dropped when the build falls back

@@ -1,4 +1,4 @@
-﻿# Self test for the Radio direction finder plugin.
+# Self test for the Radio direction finder plugin.
 #
 # Compiles selftest\SelfTest.cs and runs it against the built plugin in dist\.
 # The test does not load vatSys and does not need a radar screen: it checks the built
@@ -38,7 +38,7 @@ $projectRoot = Split-Path -Parent $selfTestDir
 $outDir = Join-Path ([System.IO.Path]::GetTempPath()) 'rdf-selftest'
 $sourceFile = Join-Path $selfTestDir 'SelfTest.cs'
 $testExe = Join-Path $outDir 'SelfTest.exe'
-$pluginDll = Join-Path (Join-Path $projectRoot 'dist') 'Radio direction finder.dll'
+$pluginDll = Join-Path (Join-Path $projectRoot 'dist') 'RadioDirectionFinder.dll'
 
 # The plugin references the assembly embedded in vatSys.exe plus the SharpDX assemblies, so the
 # test needs the vatSys folder to resolve them. It is taken from -VatSysExe, from the

@@ -21,9 +21,8 @@ only a flight plan prediction, and does not provide direction finding on HF when
   and a yellow highlight on whoever is transmitting now.
 - **Hover readouts** — the frequency value over an ATC name, the VATSIM RealName over the selected
   callsign.
-- **Optional `!` label item** — a white `!` on stations that have transmitted recently, for label
-  definitions that contain an item of type `RDF`.
 - **Two menu entries** — `Tools ▸ RDF` for the drawing switch and `Windows ▸ RX List` for the window.
+- **Listed as `Radio Direction Finder`** in the vatSys About window.
 - **No configuration** — no settings file, no settings window, no log.
 
 ## Requirements
@@ -37,12 +36,12 @@ only a flight plan prediction, and does not provide direction finding on HF when
 
 ## Installation
 
-Copy the whole `dist\` folder into a profile's plug-in directory; `Radio direction finder.dll` and
+Copy the whole `dist\` folder into a profile's plug-in directory; `RadioDirectionFinder.dll` and
 `0Harmony.dll` must sit in the same folder:
 
 ```text
 %USERPROFILE%\Documents\vatSys Files\Profiles\<profile>\Plugins\Radio direction finder\
-├── Radio direction finder.dll
+├── RadioDirectionFinder.dll
 ├── Radio direction finder.pdb   (optional)
 └── 0Harmony.dll
 ```
@@ -112,53 +111,6 @@ Windows ▸ RX List    opens the frequency window
 
 Neither menu item carries a tooltip.
 
-### The `!` label item
-
-The plug-in also implements `ILabelPlugin` and offers a custom label item of type `RDF`: a white `!` on the
-stations that have transmitted recently. vatSys does not show it on its own — it appears only when the
-active label definition contains an item of type `RDF`. Ignore it if you do not want it.
-
-The `!` is held for 1500 ms after the last transmission, so it does not flicker with every PTT press.
-
-### Plugin API (for other plugins)
-
-The last 10 stations heard — and the frequency each of them was last heard on — are published through
-a read-only static API, so another vatSys plugin can read them without a compile-time reference. The
-assembly is `Radio direction finder`; the type is `RDF.VatSys.Plugin.RdfApi` (API version 1).
-
-| Member | Result |
-|---|---|
-| `GetRecentTransmissions()` | `TransmissionRecord[]`, one per station, most recent first, at most 10 |
-| `GetRecentTransmissions(int count)` | the newest `count` records |
-| `GetRecentCallsigns()` | the callsigns of those records, most recent first |
-| `ClearRecentTransmissions()` | forgets the history |
-| `HistoryCapacity` (const) | `10` |
-| `ApiVersion` (const) | `1` |
-
-`TransmissionRecord` exposes `Callsign`, `FrequencyName`, `Frequency` (Hz), `FrequencyText`
-(`"121.650"`), `StartedUtc` and a readable `ToString()` (`"CCA174 on EGLL_N_TWR"`).
-
-Reading it by reflection, the way another plug-in has to:
-
-```csharp
-var assembly = Array.Find(AppDomain.CurrentDomain.GetAssemblies(),
-    a => a.GetName().Name == "Radio direction finder");
-var api = assembly == null ? null : assembly.GetType("RDF.VatSys.Plugin.RdfApi");
-var get = api == null ? null : api.GetMethod("GetRecentTransmissions", Type.EmptyTypes);
-var records = get == null ? null : (Array)get.Invoke(null, null);
-```
-
-Behaviour:
-
-* the list holds **stations, not transmissions**: a callsign appears once. With `ZBAA_TWR`, CCA1 then
-  CCA2 then CCA1 again reads `CCA1, CCA2` — talking again moves the station to the front instead of
-  adding a second entry;
-* the entry is refreshed every time: it carries the frequency of that station's **latest**
-  transmission, and a long transmission of one station stays a single entry;
-* a station drops off the end of the list after 9 others have been heard more recently;
-* the list is newest first and capped at 10 — when it fills, the oldest entry is dropped;
-* every member is thread-safe and returns an empty array (never null), also before anything has been
-  heard and while VATSIM is disconnected.
 ## How it works
 
 ### Where the data comes from
@@ -326,15 +278,15 @@ What each file in `src\` does:
 
 | File | Responsibility |
 |---|---|
-| `RdfPlugin.cs` | MEF entry point, `IPlugin` / `ILabelPlugin`, master switch and opening the window |
+| `RdfPlugin.cs` | MEF entry point, `IPlugin`, master switch and opening the window |
 | `RdfRenderer.cs` | Harmony postfix and Direct2D circle drawing |
-| `TransmissionTracker.cs` | polls VSCS every 100 ms, produces immutable snapshots and feeds the transmission history |
-| `TransmissionHistory.cs` | the last 10 stations heard, deduplicated by callsign, and the public `RdfApi` other plugins read them through |
+| `TransmissionTracker.cs` | polls VSCS every 100 ms and produces immutable snapshots |
 | `FrequencyBoard.cs` | the RX List model: which frequencies show, latched callsigns, who is highlighted |
 | `RdfWindow.cs` | the `BaseForm` window: header, wrapping layout, self-sizing height, two timers |
 | `RowView.cs` | self-painted control for one frequency row (`TextRenderer`, no extra padding) |
 | `LineLabel.cs` | single line of text on the same drawing baseline as `RowView` (the `SELECTED:` line and the placeholders) |
 | `FollowTooltip.cs` | the mouse-following readout (shared by the frequency rows and `SELECTED:`) |
+| `TooltipPopup.cs` | the borderless popup window that carries the readout |
 | `VscsBridge.cs` | reads the VSCS frequency list by reflection, guarded member by member |
 | `VatSysBridge.cs` | reflection access to the radar screen control, the track list and the menu bar |
 | `MainWindow.cs` | finds the vatSys main window, shows the window the vatSys way, raises it in the z-order |
@@ -350,7 +302,7 @@ What each file in `src\` does:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
 ```
 
-The output is `dist\Radio direction finder.dll`. `build.ps1` parameters:
+The output is `dist\RadioDirectionFinder.dll`. `build.ps1` parameters:
 
 | Parameter | Meaning |
 |---|---|
@@ -365,10 +317,10 @@ back to the .NET Framework compiler. No API documentation `.xml` is generated.
 ### Self test
 
 ```powershell
-# self test: 97 checks (build + assertions + behaviour tests)
+# self test: 102 checks (build + assertions + behaviour tests)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -VatSysExe "<vatSys>\bin\vatSys.exe"
 
-# plus a real window construction: 102 checks
+# plus a real window construction: 113 checks
 powershell -NoProfile -ExecutionPolicy Bypass -File .\selftest\run.ps1 -SkipBuild -Form -VatSysExe "<vatSys>\bin\vatSys.exe"
 ```
 
